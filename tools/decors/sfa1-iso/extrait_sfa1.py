@@ -310,7 +310,7 @@ def main():
     a = ap.parse_args()
     if not (a.iso or a.xdata): ap.error("--iso ou --xdata")
     os.makedirs(a.sortie, exist_ok=True)
-    J = open(os.path.join(a.sortie, "extraction.txt"), "w")
+    J = open(os.path.join(a.sortie, "extraction.txt"), "w", encoding="utf-8", newline="\n")
     def log(m): print(m); J.write(m + "\n")
     e206, e207, mg = ouvre(a)
     log("groupe ro1 (e206-e223) : md5 %s %s" % (mg, "conforme" if mg == MD5_RO1 else "DIFFÉRENT (autre ISO ?)"))
@@ -361,11 +361,11 @@ def main():
                  for x in range(((at >> 8) & 0xF) + 1) for y in range(((at >> 12) & 0xF) + 1)})
     np.savez_compressed(os.path.join(a.sortie, "pixels_obj.npz"), codes=np.array(co), pixels=P[np.array(co)])
     A["tuiles_sprites"] = dict(nombre=len(co), codes=["$%04X" % c for c in co])
-    json.dump(A, open(os.path.join(a.sortie, "sfa1_anims.json"), "w"), indent=1)
+    json.dump(A, open(os.path.join(a.sortie, "sfa1_anims.json"), "w", encoding="utf-8", newline="\n"), indent=1)
     log("animations : %d tables, %d séquences, %d blocs de tuiles, %d entrées de palettes, %d descripteurs de sprites ; "
         "tuiles de sprites %d ; foule de Charlie : Y %s toutes les %d tics" % (len(A["tables"]), sum(len(t["anims"]) for t in A["tables"].values()),
         len(A["blocs_tuiles"]), len(A["palettes"]), len(A["descripteurs"]), A["tuiles_sprites"]["nombre"], A["foule_charlie"]["y"], A["foule_charlie"]["periode"]))
-    json.dump(meta, open(os.path.join(a.sortie, "sfa1_decors.json"), "w"), indent=1)
+    json.dump(meta, open(os.path.join(a.sortie, "sfa1_decors.json"), "w", encoding="utf-8", newline="\n"), indent=1)
     if a.oracle:
         oracle(a.oracle, R, decors, bib2, bib3, b2, b3, log); oracle_anims(a.oracle, A, log)
     J.close()

@@ -364,6 +364,21 @@ def donnees(buf, data, end, T, W=None):
             # 0x61B600 : mesuré (sonde d'écriture de $147, dlg157), Eagle contre Balrog lisait $FF. MAX_DLG_SECRET=0 : sans.
             for t_, r_, i_, v_ in DLG_CHOIX:
                 if t_ == 0x61B600 and r_ == 2: pose(0x61B650, i_, bytes([v_]))
+    # (21/11, session MAX, yun_bison) INTROS SPÉCIALES des MAX : 0x74C770 (rel16 : (ID adverse, code), $FF) <- INTRO_xx de
+    # converti/intros/intros_max.s (PSP 0x21D5A4, code x 2, codes sans gestionnaire Upper écartés). Sans : agrandit_max
+    # donne à Yun / Ingrid la liste de Ryu (Bison jette KEN au combat final, mesuré), à Maki celle de la place $27.
+    # MAX_INTROS_PSP=0 : rien posé (témoin).
+    fi = MC.CV + "intros/intros_max.s"
+    if os.path.exists(fi) and os.environ.get("MAX_INTROS_PSP", "1") == "1":
+        import re as _re
+        ni = 0
+        for m in _re.finditer(r"^INTRO_([0-9A-F]{2}):[^\n]*\n\s+dc\.b\s+([^\n;]+)", open(fi, encoding="utf-8").read(), _re.M):
+            if m.group(1).lower() not in ACTIFS: continue
+            b = bytes(int(x.strip().lstrip("$"), 16) for x in m.group(2).split(","))
+            assert b[-1] == 0xFF and len(b) % 2 == 1, "intros : liste %s mal formée" % m.group(1)
+            AG.bloc_rel16(0x74C770, int(m.group(1), 16), b); ni += 1
+        assert ni == len(ACTIFS), "intros : %d listes MAX sur %d" % (ni, len(ACTIFS))
+        log("intros spéciales (0x74C770) : %d listes MAX" % ni)
     # (2b22, R8 / R9 de la session MAX : converti/tables_id/tables_id_max.s) valeurs physiques par perso et carte du monde
     ft = MC.CV + "tables_id/tables_id_max.s"
     if os.path.exists(ft):

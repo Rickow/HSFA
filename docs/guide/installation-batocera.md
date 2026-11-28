@@ -103,6 +103,13 @@ The **Street Fighter Alpha HSFA** system appears in the list (FinalBurn Neo logo
   OPTION), then Start.
 - Sound is there, including Hyper's PS2 music, read from the game's zip.
 
+### CPU clock
+
+**CPU clock** (core option, patch 0038, since v0.1.13): leave it on **Auto**, the default: Hyper + Arcade then runs
+its 68000 at 140 % (the clock written in its zip by the build), the other games at 100 %. The
+option was renamed (key `fbneo-hsfa-cpu-clock`): a value set with an older core is ignored. Any value you pick
+replaces the game's clock; a slow device can pick 100 % (140 % held on a Raspberry Pi 3B and on a Retroid).
+
 ### 16:9 (Widescreen core)
 
 Add at the end of `/userdata/system/batocera.conf` (share: `system/batocera.conf`), one line per game:

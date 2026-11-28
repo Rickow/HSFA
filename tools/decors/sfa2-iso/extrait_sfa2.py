@@ -201,7 +201,7 @@ def main():
     a = ap.parse_args()
     if not (a.iso or a.xdata): ap.error("--iso ou --xdata")
     os.makedirs(a.sortie, exist_ok=True)
-    J = open(os.path.join(a.sortie, "extraction.txt"), "w")
+    J = open(os.path.join(a.sortie, "extraction.txt"), "w", encoding="utf-8", newline="\n")
     def log(m): print(m); J.write(m + "\n"); J.flush()
     X = XData(iso=a.iso, xdata=a.xdata)
     log("groupe ro2 (e224-e252) : md5 %s" % X.md5_groupe(224, 252))
@@ -240,7 +240,7 @@ def main():
             len(c[0]), len(c[1]), len(c[2]), d["equiv16"], len(d["objets"]), d["cpsb"][0], d["cpsb"][1], d["musique"]))
     if not a.sans_anims:   # animations : tables de ro2 (carte_anims_ro2.json), tuiles animées tirées des TABLES de l'ISO
         import anims_sfa2
-        AN, atiles, apix = anims_sfa2.extrait(ro2, json.load(open(os.path.join(ICI, "carte_anims_ro2.json"))),
+        AN, atiles, apix = anims_sfa2.extrait(ro2, json.load(open(os.path.join(ICI, "carte_anims_ro2.json"), encoding="utf-8")),
                                               X.entree(249), log=log, e226=e226)
         anims_sfa2.objets_decor(decors, AN); anims_sfa2.ecrit(a.sortie, AN, apix)
         nanim = [0, 0, 0]
@@ -248,7 +248,7 @@ def main():
             nv = atiles["s%d" % (p + 1)] - tot[p]; nanim[p] = len(nv); tot[p] |= nv
         log("tuiles d'animation ajoutées (tables de l'ISO) : s1 %d, s2 %d, s3 %d (sfa2_anims.json, pixels_obj.npz)" % tuple(nanim))
     if a.anim:      # ancien relevé MAME : comparaison seulement (codes de bloc arcade ; une partie = renumérotation du portage)
-        A2 = json.load(open(a.anim)); hors = [0, 0, 0]
+        A2 = json.load(open(a.anim, encoding="utf-8")); hors = [0, 0, 0]
         for d in decors[:18]:
             cb = A2.get(d["val"], {}).get("codes_bloc", {})
             for p in range(3): hors[p] += len(set(cb.get("s%d" % (p + 1), [])) - tot[p])
@@ -302,7 +302,7 @@ def main():
     log("sfa2_plans.bin : %d o (%.2f Mo) ; décalages s1 0x%X (%d × 64 o), s2 0x%X (%d × 128 o), s3 0x%X (%d × 512 o)" % (
         len(blob), len(blob) / 2 ** 20, o1, n1, o2, n2, o3, n3))
     json.dump({k: {"%d" % c: i for c, i in v["renum"].items()} for k, v in fam.items()},
-              open(os.path.join(a.sortie, "renum.json"), "w"))
+              open(os.path.join(a.sortie, "renum.json"), "w", encoding="utf-8", newline="\n"))
     if manq3: log("ATTENTION : %d codes scroll3 sans tuile dans e226 : %s" % (len(manq3), manq3[:10]))
     perso = list(R.octets(CARTE["perso_decor"], 32))
     meta = dict(source="ISO (X_DATA e224 ro2, e226, e227)", md5_ro2=hashlib.md5(ro2).hexdigest(),
@@ -311,7 +311,7 @@ def main():
                 famille=dict(octets=len(blob), s1=dict(decalage=o1, n=n1), s2=dict(decalage=o2, n=n2), s3=dict(decalage=o3, n=n3)),
                 decors=decors)
     if a.comparer: meta["modules"] = comparer(X, R, log)
-    json.dump(meta, open(os.path.join(a.sortie, "sfa2_decors.json"), "w"), indent=1)
+    json.dump(meta, open(os.path.join(a.sortie, "sfa2_decors.json"), "w", encoding="utf-8", newline="\n"), indent=1)
     J.close()
 
 if __name__ == "__main__":

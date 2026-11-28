@@ -263,6 +263,70 @@ on SFA3, Upper and Hyper, unless the change is intended; since patch 15, with `H
 - **Turn off / check**: Off = picture identical to the pixel. Each format is exactly the centred crop of the Off
   picture; announced geometry: 4:3 → 384 × 224 at 1.3333, 3:2 → 432 × 224 at 1.5, 14:9 → 448 × 224 at 1.5556.
 
+## 37. `0036-HSFA-emplacement-5-banque-HSFA-commun_hsfa.patch` — slot 5, HSFA bank
+
+- **Problem**: the tiles added by the build (imported stage objects, menu arrows, plates, option font, select previews)
+  took "free" codes of slot 0 (common banks f545 / f351). "Free" meant "no entry in the table", but the original game
+  emits codes without an entry (the core removes them): as soon as the entry is filled, the object appears (code `$88EC`
+  of an ending, 22/11), and the codes emitted out of table move from one build to the next (`$A92E` → `$A974`).
+- **Solution**: config key `commun_hsfa=<N>`: slot 5 (bits 13-15 of Y = 5) takes table `f<N>`. The original games
+  never emit slot 5 (measured on 22/11 over the graft's bench runs, with and without MAX): 65,536 local codes separated
+  from the original ones by construction. Without the key, slot 5 stays empty (as before). No state variable.
+- **Rule**: additions only, **never the HUD** or any frame mixed with native records (reason why slot 5 was dropped
+  in L2 of the MAX characters). How a build declares it: [slot 5](../methodes/emplacement-5.md).
+- **Alternatives**: proven free ranges of the shared banks (no patch, but valid for one build only); a common bank per
+  context (generalising 0015 / 0017: it moves the risk, it does not separate).
+- **Files**: `src/burn/drv/capcom/cps_hsfa.cpp` (`HsfaParseConfig`, `HsfaEmplacements`, `HsfaExit`). Bench: same rule in
+  `banc_sprites.lua` (`emplacements()`); the MAME fork (`cps2f`) does not change.
+- **Turn off / check**: without the key, every archive gives the same pictures, sound and states as 0033. A core
+  without 0036 reading an archive with the key: slot-5 objects not drawn, nothing else changes (checked on the published
+  cores of 12/11b).
+
+## 38. `0037-HSFA-bases-import-decor-importe.patch` — plane bases of an imported stage
+
+- **Problem**: an imported stage (SFA1 / SFA2 lots, `DECORS_LISTE`) is drawn with the plane bases of its family, set by
+  the order handler at the start of each tick; but the graft's plane stubs write the bases of an Upper stage first
+  (combat groups of `plans_auto` / `plans_vs`): wherever the order handler does not run after them (entry of a round,
+  K.O., end of the match), the picture shows the stage's tile maps read with Upper's bases (1 to 3 wrong pictures).
+- **Solution**: config key `bases_import` (written by `paquet_fbneo.py` from `greffe.json`, only for a build with
+  `DECORS_LISTE`): while the flag byte has a bit of the mask, a plane base register equal to the stub value of that
+  plane is drawn with the base of the family byte. The stub values are aliases (`$6400/$4440/$44A0`, same tiles once the
+  address is masked) written only by the combat groups (and, for scroll2 / scroll3, by the CONTINUE / GAME OVER scenes
+  that keep the combat stage): the flag stays set after the match, so values shared with Upper's screens ($400/$440/$4A0)
+  would also swap the planes of the map, face-to-face and VS screens (seen on 22/11, fixed by the aliases; the graft
+  asserts that the aliases differ from every other base it writes).
+- **Alternatives**: a stub test of the flag in the combat groups (8 cycles per tick on every Upper stage: refused on
+  21/11); clearing the flag out of the combat (cycles out of combat, other readers of the flag).
+- **Files**: `src/burn/drv/capcom/cps_hsfa.cpp` (`HsfaParseConfig`, `HsfaUpdateScroll`, `HsfaFrameDone`, `HsfaExit`).
+  Bench: same rule in the MAME fork, [`patches/mame-fork/bases-import-0037-sur-fork.diff`](../../patches/mame-fork/README.md)
+  (variable `HSFA_BASES_IMPORT`), not yet installed.
+- **Turn off / check**: without the key, the 6 archives give the same pictures and states as 0033 (and 0033 + 0036);
+  a core without 0037 reading an archive with the key: as without the key.
+
+## 39. `0038-HSFA-horloge-68000-par-jeu-CPU-clock-Auto.patch` — the game's 68000 clock, CPU clock "Auto"
+
+- **Problem**: at the nominal clock (11.8 MHz), Hyper + Arcade often renders one object list for two game ticks in a
+  fight (about 90 ticks lost per timed round, the Psycho Shot sparks of ALPHA / ZERO 2 visible on one parity only); at
+  140 % (and 200 %) it renders one list per frame and a timed round lasts 4 471 frames (4 539 at 100 %: about 90 ticks lost); 115 %
+  is worse (partial speed-up, lost ticks) (`work/psycho_alpha`). Decisions of 23/11 and 24/11: Hyper + Arcade and its MAX variant at 140 % by default,
+  the user's CPU clock option keeps the last word, never multiplied by the game's value.
+- **Solution**: config key `cpu_68k=<percent>` (25-400; written by `paquet_fbneo.py` from `greffe.json`, recipe switch
+  `CPU_68K`), used by `Cps2Frame` while the frontend's CPU clock is **Auto** (`nHsfaCpuAuto`, Auto when the frontend says
+  nothing); any explicit value replaces it. Same rounding as the libretro option (140 -> 358/256), so the key and the
+  option at the same value give the same frames (journals and lists identical, 24/11). The libretro option of the HSFA
+  cores gets its own key `fbneo-hsfa-cpu-clock` with `Auto` first and by default; the log says the clock in use
+  (`HSFA : 68000 clock 140% (key cpu_68k, CPU clock Auto)`).
+- **Alternatives**: keeping the key `fbneo-cpu-speed-adjust` with an `Auto` value: RetroArch writes every option to the
+  core's `.opt` file, defaults included, so every user of an older core has `"100%"` saved, which cannot be told from a
+  chosen 100 % (the key of the game would never apply); multiplying the option by the key (140 % chosen by hand would
+  give 196 %); a DIP of the game (the user's CPU clock would no longer be the one setting); 115 % (worse, see above).
+- **Files**: `src/burn/drv/capcom/cps_hsfa.cpp` (`HsfaParseConfig`, `HsfaCpuSpeedAdjust`, `HsfaExit`), `cps.h`,
+  `cps_run.cpp` (`Cps2Frame`), `src/burner/libretro/retro_common.cpp` (option, `check_variables`), `hsfa/hsfa_run.c`
+  (`CPUSPEED`). Standalone Windows: `patches/fbneo-autonome/W07-HSFA-win32-CPU-clock-Auto-horloge-du-jeu.patch` (menu, game `.ini` line `hsfa_cpu_auto`).
+- **Turn off / check**: without the key, the 6 archives give the same pictures, sound and states as 0037; with the key,
+  Auto = the option at the key's value, 100 % / 200 % chosen = the option at 100 % / 200 %; a state taken in Auto loads
+  (A / R1 / D); a core without 0038 ignores the key. Users who had set CPU clock by hand must set it again (new key).
+
 ## Outside the chain
 
 - **`fbneo-hsfa-decors.patch`** — widescreen stages injected into SFA3. Problem: 16:9 bands empty or wrong.

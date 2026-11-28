@@ -40,6 +40,7 @@ Building: [guide/construction-iso.md](guide/construction-iso.md). What each rele
 | the graft (route B) | [architecture/voie-b-greffe.md](architecture/voie-b-greffe.md); states `ro9a35b` to `ro9a41` and their switches: [tools/greffe-arcade/construction/LISEZMOI.md](../tools/greffe-arcade/construction/LISEZMOI.md) |
 | the MAX characters | [max/notes/SAVOIR-MAX.md](../max/notes/SAVOIR-MAX.md), [rapports/INTEGRATION-MAX-UPPER.md](rapports/INTEGRATION-MAX-UPPER.md) |
 | proving a change | [methodes/oracle-et-non-regression.md](methodes/oracle-et-non-regression.md), [tools/bancs/README.md](../tools/bancs/README.md) |
+| adding an imported stage (SFA1 / SFA2) to the graft | [methodes/ajouter-un-decor-importe.md](methodes/ajouter-un-decor-importe.md) |
 | tools | [tools/README.md](../tools/README.md), [scripts/README.md](../scripts/README.md) |
 | study reports and critical reviews | [rapports/README.md](rapports/README.md), [rapports/reviews/README.md](rapports/reviews/README.md) |
 | build report | [rapports/BUILD.md](rapports/BUILD.md) |

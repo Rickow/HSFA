@@ -1,0 +1,28 @@
+# effets_sfa2.tsv — rowscroll de scroll2 par décor de SFA2 (section EFFT du lot) ; decor = numéro d'arcade ($00-$22).
+# Source : arcade sfa2u, gestionnaires de la table $1D842 lus dans son désassemblage par
+# tools/decors/sfa2-iso/effets_sfa2.py (côté oracle), modèle contrôlé contre la VRAM des sondes MAME ; relevé du 03/11/2026.
+# modele : aucun (rowscroll constant +$C0) | sol (perspective : division asr ou signee par k, segments n1,n2,n3[,n4])
+# | vague (sinus de Gen).
+# Mesure sur l'ARCADE (sfa2u), versée au dépôt par exception accordée par l'utilisateur (docs/ATTENTES-ET-DECISIONS.md,
+# 23-24/11/2026), même statut que classes_mesurees.tsv : des NUMÉROS relevés une fois, lus tels quels par
+# convertit_decors.py (lot SFA2 des décors importés). Aucun octet d'arcade n'entre dans le jeu : ces nombres ne sont
+# ni du code ni des données copiées, ils paramètrent le lot fait depuis l'ISO du joueur.
+decor	modele	division	k	segments	gestionnaire_arcade
+$00	aucun	-	0		-
+$02	sol	asr	128	40,16,200	$1D86A
+$04	sol	signee	160	40,14,202	$1D8C4
+$06	aucun	-	0		-
+$08	sol	signee	64	40,8,208	$1D928
+$0A	aucun	-	0		-
+$0C	sol	signee	88	40,40,176	$1D988
+$0E	sol	signee	48	40,8,208	$1D9E8
+$10	sol	signee	88	40,24,128,64	$1DA48
+$12	sol	signee	72	40,8,208	$1DAC0
+$14	aucun	-	0		-
+$16	sol	signee	40	40,34,182	$1DB20
+$18	sol	signee	41	40,8,208	$1DB80
+$1A	sol	asr	128	40,8,208	$1DBE0
+$1C	sol	signee	79	40,24,192	$1DC3A
+$1E	sol	signee	88	40,20,196	$1DC9A
+$20	aucun	-	0		-
+$22	vague	-	0		$1DD48

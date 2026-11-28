@@ -47,7 +47,9 @@ only` or `All tracks` (default for Hyper).
 | Y / X / L | light / medium / heavy punch |
 | B / A / R | light / medium / heavy kick |
 
-- Leave "CPU clock" at 100 %.
+- Leave "CPU clock" on Auto (default since patch 0038: 140 % for Hyper + Arcade, 100 % for the other games); a weak
+  device can choose 100 %. The option was renamed in v0.1.13 (key `fbneo-hsfa-cpu-clock`): a value set with an older
+  core is ignored.
 - Savestates, rewind and run-ahead work.
 - OPTION and EXIT in the menu stay a black screen (as on the bench).
 

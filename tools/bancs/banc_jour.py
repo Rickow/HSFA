@@ -19,6 +19,11 @@ mesure différente : même ROM + même script devraient donner le même journal)
 
   banc_jour.sh --sec                     essai à blanc : ce qui serait lancé, empreintes attendues, durée estimée
   banc_jour.sh [--etapes a,b] [--cles 00,01] [--limite N] [--places P] [--budget H] [--sortie DIR]
+  banc_jour.py --bilan [--jour AAAA-MM-JJ] [--sortie DIR] [--runs DIR]
+      (outillage 2, 17/11) après les étapes banc_ref_* : lit SUR PLACE les résumés du banc unique
+      (<runs>/jour_<jour>_<greffe|max>/RESUME.md ; runs = dossier de banc_ref.sh : BANC_REF, sinon outils/, sinon
+      work/banc_unique) et les intègre au RESUME.md du jour (bloc entre balises, verdict, tableau, chemin) ; titre et
+      code de sortie = banc de jour + banc unique (0 = tout OK). Plus de copie à la main ; banc_jour.sh l'appelle à la fin.
 """
 import argparse
 import collections
@@ -286,7 +291,71 @@ def simule(J, P):
     return max(t) if J else 0
 
 
+DEBUT_BR, FIN_BR = '<!-- banc_ref : début (banc_jour.py --bilan) -->', '<!-- banc_ref : fin -->'
+
+
+def dossier_runs():
+    """runs/ du banc unique, à côté de banc_ref.sh (même recherche que banc_jour.sh)"""
+    br = os.environ.get('BANC_REF') or os.path.join(ICI, 'banc_ref.sh')
+    if not os.access(br, os.X_OK):
+        br = os.path.join(W, 'banc_unique', 'banc_ref.sh')
+    return os.path.join(os.path.dirname(br), 'runs')
+
+
+def bilan(conf, etapes, jour, sortie, runs):
+    """intègre au RESUME.md du jour les résumés du banc unique, lus sur place ; 0 si tout est OK"""
+    ok_tous, bloc = True, [DEBUT_BR, '## Banc unique (banc_ref) — résumés lus sur place, pas copiés', '']
+    for e in [e for e in etapes if e.startswith('banc_ref_')]:
+        x = e[len('banc_ref_'):]
+        r = os.path.join(runs, 'jour_%s_%s' % (jour, x), 'RESUME.md')
+        if not os.path.isfile(r):
+            ok_tous = False
+            bloc += ['- **%s** : PAS DE RÉSUMÉ (banc non lancé, interrompu ou en cours) : `%s`' % (e, r), '']
+            continue
+        lignes = open(r, encoding='utf-8').read().splitlines()
+        m = re.search(r' — ((IDENTIQUE|DIFFÉRENCES|DIAGNOSTIC|ARR|ÉCHEC|KO).*)$', lignes[0] if lignes else '')
+        verdict = m.group(1) if m else '? (titre illisible : %s)' % (lignes[0][:80] if lignes else 'vide')
+        ok = verdict.startswith(('IDENTIQUE', 'DIFFÉRENCES ATTENDUES')) and 'NON FAIT' not in verdict
+        ok_tous = ok_tous and ok
+        bloc += ['- **%s** : %s%s — `%s` (journal : `%s`)' % (e, verdict, '' if ok else ' -> **À LIRE**', r,
+                                                              os.path.join(sortie, 'banc_ref_%s.log' % x)), '']
+        bloc += [l for l in lignes if l.startswith('|')] + ['']
+    bloc.append(FIN_BR)
+    if len(bloc) == 4:                       # aucune étape banc_ref_* demandée
+        return 0
+    os.makedirs(sortie, exist_ok=True)
+    p = os.path.join(sortie, 'RESUME.md')
+    texte = open(p, encoding='utf-8').read() if os.path.isfile(p) else (
+        '# Banc de jour %s — OK\n\n(étapes de banc_jour.py non lancées ce jour : seulement le banc unique)\n' % jour)
+    tete, _, reste = texte.partition('\n')
+    m = re.search(r'<!-- état de banc_jour.py : (.*?) -->', texte)     # bilan refait : état d'origine gardé dans le bloc
+    etat_py = m.group(1) if m else (re.match(r'^# Banc de jour \S+ — (.*)$', tete) or [None, '?'])[1]
+    if DEBUT_BR in reste and FIN_BR in reste:   # bilan refait : on remplace le bloc
+        i, j = reste.index(DEBUT_BR), reste.index(FIN_BR) + len(FIN_BR)
+        reste = reste[:i].rstrip('\n') + reste[j:]
+    bloc.insert(1, '<!-- état de banc_jour.py : %s -->' % etat_py)
+    etat = etat_py if ok_tous else ('banc unique : À LIRE' if etat_py == 'OK' else etat_py + ' ; banc unique : À LIRE')
+    texte = '# Banc de jour %s — %s\n' % (jour, etat) + reste.rstrip('\n') + '\n\n' + '\n'.join(bloc) + '\n'
+    with open(p + '.tmp', 'w', encoding='utf-8') as f:
+        f.write(texte)
+    os.replace(p + '.tmp', p)
+    print(texte)
+    return 0 if ok_tous and etat_py == 'OK' else 1
+
+
 def principal():
+    if '--bilan' in sys.argv:
+        ap = argparse.ArgumentParser(description='banc_jour.py --bilan : résumés du banc unique dans le RESUME.md du jour')
+        ap.add_argument('--bilan', action='store_true')
+        ap.add_argument('--jour', default=datetime.date.today().isoformat())
+        ap.add_argument('--sortie')
+        ap.add_argument('--runs', default=dossier_runs())
+        ap.add_argument('--etapes')
+        ap.add_argument('--conf', default=os.path.join(ICI, 'banc_jour.conf'))
+        a = ap.parse_args()
+        conf = lit_conf(a.conf)
+        etapes = (a.etapes or conf['ETAPES']).replace(',', ' ').split()
+        return bilan(conf, etapes, a.jour, os.path.abspath(a.sortie or os.path.join(W, 'banc_jour', a.jour)), a.runs)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--sec', action='store_true', help='essai à blanc : affiche ce qui serait lancé')
     ap.add_argument('--etapes')

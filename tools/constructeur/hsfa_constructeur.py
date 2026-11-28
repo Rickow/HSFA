@@ -208,8 +208,8 @@ def _cibles():
     return cibles
 
 
-# Jeux proposes (cases de la fenetre, --jeux) : ordre de hsfa_build.JEUX. Pas hyperarcademax (pilote sfa3hamhsfa) : il
-# demande le patch 0033 du coeur, absent des coeurs publies. Hyper + Arcade (greffe experimentale) : la version de la
+# Jeux proposes (cases de la fenetre, --jeux) : ordre de hsfa_build.JEUX. Pas hyperarcademax (pilote sfa3hamhsfa) : pas
+# encore propose, la variante MAX viendra, consolidee, dans une prochaine version (decision du 28/11). Hyper + Arcade (greffe experimentale) : la version de la
 # greffe est celle que fixe hsfa_build (HA_ETAT, HA_RECETTE), rien ici ne la choisit ; Upper MAX : UM_ETAT.
 JEUX_CHOIX = ["sfa3", "upper", "hyper", "uppermax", "hyperarcade"]
 JEUX_DEFAUT = ["sfa3", "upper", "hyper"]                 # + uppermax avec l'ISO PSP (comportement d'avant --jeux)
@@ -226,8 +226,8 @@ def verifie_jeux(texte, psp=None):
     """« sfa3,hyper » (--jeux) -> liste des jeux ; ValueError avec un message clair (francais / anglais) sinon"""
     jeux = [j.strip().lower() for j in texte.replace(" ", ",").split(",") if j.strip()]
     if "hyperarcademax" in jeux:
-        raise ValueError("hyperarcademax : pas proposé, il demande le patch 0033 du cœur, absent des cœurs publiés / "
-                         "not offered: it needs core patch 0033, not in the published cores")
+        raise ValueError("hyperarcademax : pas encore proposé, la variante MAX viendra, consolidée, dans une prochaine "
+                         "version / not offered yet: the MAX variant will come, consolidated, in a coming version")
     inconnus = [j for j in jeux if j not in JEUX_CHOIX]
     if inconnus or not jeux:
         raise ValueError("jeux inconnus / unknown games: %s (connus / known: %s)" % (",".join(inconnus) or "(aucun / none)",
@@ -451,7 +451,12 @@ def message_fin(r, sortie, psp=None, jeux=None):
         n = len(zips_construits(sortie, psp, jeux))
         return "Terminé : %d jeux dans %s\nDone: %d games in %s" % (n, sortie, n, sortie)
     j = os.path.join(sortie, "hsfa-travail", "journal.txt")
-    return ("ÉCHEC de la construction (code %s) : voir %s\nBuild FAILED (code %s): see %s" % (r, j, r, j))
+    try:                                                 # disque reconnu, pas encore pris en charge (disque japonais)
+        m = _hsfa_build().MESSAGE_FIN
+    except Exception:                                    # noqa : le message de fin ne doit jamais echouer
+        m = None
+    return ((m + "\n\n" if m else "") +
+            "ÉCHEC de la construction (code %s) : voir %s\nBuild FAILED (code %s): see %s" % (r, j, r, j))
 
 
 def signal_fin(ok=True):
@@ -714,11 +719,12 @@ def fenetre(image=None, sortie=None, psp=None, cible=None, jeux=None):
     def avance(evenement, infos):                 # fil principal seulement (appele par pompe)
         if evenement == "plan":
             plan["texte"] = texte_avancement("plan", infos)
-            barre.configure(maximum=max(infos["N"], 1), value=0)
+            barre.configure(maximum=max(infos["N"], 1) + 1, value=0)      # + 1 : fin (bilan, message), pleine a « fin » seulement
             v_etat.set(plan["texte"] if infos["N"] else plan["texte"] + "\n" + "Rien à refaire / nothing to redo")
         elif evenement == "etape":
-            barre.configure(maximum=max(infos["N"], 1), value=infos["n"] - (0 if infos["fait"] else 1))
-            v_etat.set(plan["texte"] + "\n" + texte_avancement("etape", infos))
+            barre.configure(maximum=max(infos["N"], 1) + 1, value=infos["n"] - (0 if infos["fait"] else 1))
+            v_etat.set(plan["texte"] + "\n" + texte_avancement("etape", infos)
+                       + ("\nFinalisation… / finishing…" if infos["fait"] and infos["n"] >= infos["N"] else ""))
         elif evenement == "fin":
             etat["en_cours"] = False
             v_chrono.set("⏱ %s" % chrono_texte(time.monotonic() - etat["t0"]))

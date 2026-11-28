@@ -14,11 +14,12 @@ Working documentation of the HSFA project. Overview and status: [README](../READ
 | Document | Topic |
 |---|---|
 | [guide/demarrage.md](guide/demarrage.md) | from the ISO to the translated game on the MAME bench, diagnosis, non-regression |
-| [guide/construction-iso.md](guide/construction-iso.md) | building the three games and the core archives from the ISO (`hsfa_build.py`) |
+| [guide/construction-iso.md](guide/construction-iso.md) | building the games from the ISO with Python (`hsfa_build.py`: options, steps, expected fingerprints); players: the builder, [README](../README.md) |
 | [guide/installation-android.md](guide/installation-android.md) | FBNeo HSFA core on RetroArch Android |
 | [guide/installation-rocknix.md](guide/installation-rocknix.md) | core on RGB10X / ROCKNIX |
 | [guide/installation-recalbox.md](guide/installation-recalbox.md) | core on Recalbox 10 (Raspberry Pi) |
-| [guide/installation-fbneo-autonome-windows.md](guide/installation-fbneo-autonome-windows.md) | standalone FinalBurn Neo HSFA for Windows, without RetroArch (test build, attached to v0.1.9 to v0.1.12) |
+| CPU clock (all platforms) | core option on **Auto** since v0.1.13: Hyper + Arcade at 140 %, the other games at 100 % (each installation guide; [patches/fbneo](../patches/fbneo/README.md), patch 39) |
+| [guide/installation-fbneo-autonome-windows.md](guide/installation-fbneo-autonome-windows.md) | standalone FinalBurn Neo HSFA for Windows, without RetroArch (test build; new build W01-W07 in v0.1.13, CPU clock on Auto; the previous one, W01-W06, in v0.1.9 to v0.1.12) |
 | [guide/installation-batocera.md](guide/installation-batocera.md) | cores and five games on Batocera 43 (installer and service; tried on PC); RetroBat: [untested note](../tools/retrobat/NOTE-RETROBAT.md) |
 | [guide/LIVRAISONS.md](guide/LIVRAISONS.md) | register of the cores and archives handed over (names, md5) up to 2026-10-24; after that, the cores of each release and the unpublished batches (§4) |
 
@@ -53,6 +54,7 @@ Working documentation of the HSFA project. Overview and status: [README](../READ
 |---|---|
 | [methodes/oracle-et-non-regression.md](methodes/oracle-et-non-regression.md) | arcade oracle, non-regression battery, switches, silent losses |
 | [methodes/pieges-du-traducteur.md](methodes/pieges-du-traducteur.md) | pitfalls met, by family |
+| [methodes/ajouter-un-decor-importe.md](methodes/ajouter-un-decor-importe.md) | adding an imported SFA1 / SFA2 stage: chain, switches, pitfalls, mandatory proofs, guarded cases |
 
 ## Journal and reports (in French)
 

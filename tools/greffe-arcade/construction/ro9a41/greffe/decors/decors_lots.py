@@ -20,6 +20,10 @@ LOTS = (("sfa1", 4, 0x537300, 0x552000, 0xA0, 0xA000),
 # tile files : (name, graphics address, end of the reserved range, excluded) ; hsfa_gfx.bin = $2000000-$4FFFFFF
 TUILES = (("sfa2_plans.bin", 0x2850000, 0x2B50000), ("sfa2_obj.bin", 0x2B50000, 0x2C50000),
           ("sfa1_plans.bin", 0x4C40000, 0x4D50000), ("sfa1_obj.bin", 0x4D50000, 0x4D70000))
+# (DECORS_RAYONS) slot of a family whose s3 base cannot reach the game's ray tiles (scroll3 codes on 14 bits) : 128 tiles
+# of 32 x 32 copied from Hyper's planes (64 KB), at the END of the reserve $2C50000-$2FFFFFF (re/allocations.tsv,
+# stages SSF2T, future) : codes $2C00-$2C7F from the SFA2 s3 base $2A7
+RAYONS_TUILES = {"sfa2": ("rayons_sfa2.bin", 0x2FF0000, 0x3000000)}
 OBJ_ADR = {"sfa1": 0x4D50000, "sfa2": 0x2B50000}     # graphics address of <game>_obj.bin (local code c0 + j -> tile adr / 128 + j)
 E0_PLAGE = (0x8000, 0xC000)                          # slot 0 codes kept for the imported stages (re/allocations.tsv) ; MAX : $7000-$7FFF, $C000+
 T = 128                                              # one 16 x 16 tile, MAME internal format
@@ -68,7 +72,13 @@ def prolonge_e0(D, dossier):
     """f545.bin and f351.bin of banques_hx : local OBJ codes of the lots -> global tiles ; holes $FFFFFFFF ; the entries
     already there are kept ; the file is removed then rewritten (never write through a link)"""
     res = {}
-    for n in ("f545", "f351"):
+    # (decors E2, 21/11, fin 1d_Z3 : relecture B1) DECORS_LOTS_F351=0 : f351 (banque commune d'Upper = emplacement 0 des
+    # ecrans d'Upper : fins, victoire, carte) n'est PAS prolongee. Mesure : la fin de $1D emet un objet d'emplacement 0 de
+    # code local $88EC, hors table (objet retire) dans la base et chez Upper, dessine en tuile d'objet SFA2 quand f351 est
+    # prolongee ; sans la prolongation, fin 1d_Z3 = base (129 / 129). Le code d'origine emet des codes d'emplacement 0 dans
+    # toute la plage $6C78-$FFFF (objets retires) : la plage locale des lots n'est sure que la ou elle a ete mesuree.
+    # Defaut 1 : comportement d'E1 (aucune recette versee ne l'emploie) ; les recettes d'E2 posent 0.
+    for n in (("f545",) if os.environ.get("DECORS_LOTS_F351", "1") == "0" else ("f545", "f351")):
         f = os.path.join(dossier, n + ".bin"); d = _lit(f)
         V = list(struct.unpack('<%dI' % (len(d) // 4), d)); n0 = len(V)
         pris = [i for i in range(E0_PLAGE[0], min(E0_PLAGE[1], n0)) if V[i] != 0xFFFFFFFF]
@@ -83,8 +93,9 @@ def prolonge_e0(D, dossier):
         res[n] = (n0, len(V))
     return res
 
-def tuiles(D, construction):
-    """<construction>/decors_gfx/ : copies of the 4 tile files + plan.tsv (name, graphics address, size, md5)"""
+def tuiles(D, construction, plus=()):
+    """<construction>/decors_gfx/ : copies of the 4 tile files + plan.tsv (name, graphics address, size, md5) ; plus :
+    (name, address, end excluded, bytes) more files (DECORS_RAYONS)"""
     S = os.path.join(construction, "decors_gfx")
     if os.path.isdir(S): shutil.rmtree(S)
     os.makedirs(S)
@@ -92,6 +103,10 @@ def tuiles(D, construction):
     for nom, adr, fin in TUILES:
         jeu, quoi = nom[:-4].split("_")
         d = D[jeu]['obj' if quoi == 'obj' else 'plans']; assert adr + len(d) <= fin
+        with open(os.path.join(S, nom), 'wb') as w: w.write(d)
+        lignes.append("%s\t%07X\t%d\t%s" % (nom, adr, len(d), hashlib.md5(d).hexdigest()))
+    for nom, adr, fin, d in plus:
+        assert adr + len(d) <= fin and nom not in [t[0] for t in TUILES], nom
         with open(os.path.join(S, nom), 'wb') as w: w.write(d)
         lignes.append("%s\t%07X\t%d\t%s" % (nom, adr, len(d), hashlib.md5(d).hexdigest()))
     with open(os.path.join(S, "plan.tsv"), 'w', encoding='utf-8', newline='\n') as w: w.write("\n".join(lignes) + "\n")

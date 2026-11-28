@@ -1,0 +1,12 @@
+# classes_mesurees.tsv — objets de décor SFA2 de classes SANS équivalent générique d'Upper dont le gestionnaire ne joue, en
+# combat, qu'une boucle fixe d'UNE animation : (jeu, décor D4, classe, sous-type) -> (table, animation) ; le convertisseur en
+# fait des objets de classe 00 d'Upper (sous-type de plus dans la racine du décor). $64 : les deux soldats A43.
+# Source : arcade sfa2u sous MAME, relevé chronologique des objets (décor $64, combat, caméra fixe), réduit par
+# tools/decors/sfa2-iso/releve_classes.py le 23/11/2026 (provenance de chaque ligne : colonne « source »).
+# Mesure sur l'ARCADE (sfa2u), versée au dépôt par exception accordée par l'utilisateur (docs/ATTENTES-ET-DECISIONS.md,
+# 23-24/11/2026) : des NUMÉROS relevés une fois, lus tels quels par convertit_decors.py (lot SFA2 des décors importés).
+# Aucun octet d'arcade n'entre dans le jeu : ces nombres ne sont ni du code ni des données copiées, ils paramètrent le
+# lot fait depuis l'ISO du joueur.
+jeu	d4	classe	sous_type	table	anim	source
+sfa2	$64	A43	0	0x6034EE	7	releve_classes.py 23/11/2026 sur stg14_chrono.txt (arcade sfa2u sous MAME) : 4 cadres vus ($21E58A-$21E5BA), boucle de l'animation 7 de 0x6034EE
+sfa2	$64	A43	1	0x6034EE	13	releve_classes.py 23/11/2026 sur stg14_chrono.txt (arcade sfa2u sous MAME) : 7 cadres vus ($21E802-$21E862), boucle de l'animation 13 de 0x6034EE

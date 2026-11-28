@@ -161,6 +161,14 @@ def date_texte(t):
         return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
     return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(min(t, DATE_FIXE)))
 
+def source_texte(chemin, base, nom):
+    """(hsfa_info.txt) how an ISO-derived source is named: never the user's file name (two PCs building from the same
+    ISO under different names must produce the same zip): « ISO <size> o » for an ISO, the canonical name (Y_DATA.BIN /
+    X_DATA.BIN) for an extracted file ; with SOURCE_DATE_EPOCH, its date is the fixed date (not the file's)"""
+    st = os.stat(chemin)
+    date = date_texte(st.st_mtime) if DATE_FIXE is None else time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(DATE_FIXE))
+    return date, ("ISO %d o" % st.st_size) if base else nom
+
 def _reel(chemin):
     """os.path.realpath ; sans lien symbolique (Windows), liens.reel suit aussi les copies notees par liens.py"""
     try:
@@ -255,6 +263,29 @@ def image_ext(dossier, ext=None, trous=None):
     if n == 0:
         raise SystemExit("aucun bloc ext_*.bin dans " + dossier)
     return echange(bytes(img))
+
+def emplacement5(dossier, config, en_plus=()):
+    """(core patch 0036) slot 5 = HSFA bank, declared by the construction: <banques>/emplacement5.txt, one line
+    « commun_hsfa=<N> » -> config key commun_hsfa=<N> of the zip and table f<N> expected (HSFA_STRICT). File absent:
+    config and tables unchanged (hsfa_tab.bin identical to the byte). A core without 0036 ignores the key: slot-5 objects
+    are not drawn, nothing else changes."""
+    p = os.path.join(dossier, "emplacement5.txt")
+    if not os.path.exists(p):
+        return config, tuple(en_plus)
+    L = [l.strip() for l in lit(p).decode().splitlines() if l.strip() and not l.startswith("#")]
+    if len(L) != 1 or not L[0].startswith("commun_hsfa=") or not L[0][12:].isdigit():
+        raise SystemExit("%s : one line « commun_hsfa=<N> » expected, got %r" % (p, L))
+    n = int(L[0][12:])
+    if not 0 < n < 4096:
+        raise SystemExit("%s : N = %d out of 1-4095 (HSFA_MAXFILE of the core)" % (p, n))
+    if "f%d" % n in ("f%s" % config.get("commun"), "f%s" % config.get("commun_upper")):
+        raise SystemExit("%s : f%d is already a common bank" % (p, n))
+    if not os.path.exists(os.path.join(dossier, "f%d.bin" % n)):
+        raise SystemExit("%s : table f%d.bin absent" % (p, n))
+    config = dict(config)
+    config["commun_hsfa"] = str(n)
+    print("  emplacement 5 : commun_hsfa=%d (table f%d)" % (n, n))
+    return config, tuple(en_plus) + ("f%d" % n,)
 
 def tables_attendues(carte, config, en_plus=()):
     """HSFA_STRICT : f<banque commune>, f<N> de carte.txt (lignes « perso id N » et « anim ptr N », N > 0), f312, plan1,
@@ -427,7 +458,7 @@ def membres_flux(J):
                 if pad: yield bytes(pad)
     fmt_txt = "%d Ogg Vorbis q%s, %d ADX" % (len(oggs), os.environ.get("HSFA_OGG_QUALITE", "2"), len(fids) - len(oggs)) \
         if fmt == "ogg" else "ADX"
-    journal.append("-  %s  %s (Y_DATA%s) : %d flux (%s), %d o" % (date_texte(st.st_mtime), os.path.basename(chemin),
+    journal.append("-  %s  %s (Y_DATA%s) : %d flux (%s), %d o" % (*source_texte(chemin, base, "Y_DATA.BIN"),
                    " @%x" % base if base else "", len(fids), fmt_txt, taille))
     print("  hsfa_flux.bin : %d flux sur %d codes (%s), %.1f Mo" % (len(fids), len(codes), fmt_txt, taille / 1e6))
     return (taille, blocs), texte
@@ -460,7 +491,7 @@ def membres_rejeu(J):
             rom[o:o + tai] = d
             print("  hsfa_rejeu.bin : %s (X_DATA +$%x, %d o, CRC %08X) en banque $%02X" % (nom, off, tai, crc, banque))
     journal.append("%s  %s  %s (X_DATA%s) -> hsfa_rejeu.bin  %d" % (hashlib.md5(rom).hexdigest(),
-                   date_texte(os.stat(chemin).st_mtime), os.path.basename(chemin), " @%x" % base if base else "", len(rom)))
+                   *source_texte(chemin, base, "X_DATA.BIN"), " @%x" % base if base else "", len(rom)))
     if os.environ.get("HSFA_CRIS_ARCADE") != "0":       # cris de degats / K.O. mesures sur l'arcade (2026-10-16)
         sys.path.insert(0, os.path.join(OUTILS, "son-hyper"))
         import corrige_cris
@@ -609,7 +640,8 @@ def construit(cle):
                   % len([x for x in j if "->" in x]))
         except SystemExit as e:
             print("  (voix de l'arcade non appliquees : %s)" % e)
-    fichiers.append(("hsfa_tab.bin", tables(os.path.join(WORK, J["banques"]), J["config"], J.get("tables_en_plus", ()))))
+    config, en_plus = emplacement5(os.path.join(WORK, J["banques"]), J["config"], J.get("tables_en_plus", ()))   # (core patch 0036)
+    fichiers.append(("hsfa_tab.bin", tables(os.path.join(WORK, J["banques"]), config, en_plus)))
     if J["gfx"]:
         fichiers.append(("hsfa_gfx.bin", image_gfx(J["gfx"], J.get("gfx_len", GFX_LEN))))
     stockes = []                                       # membres lus sur place par le coeur : sans compression

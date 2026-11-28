@@ -1,0 +1,45 @@
+# Exceptions a la regle des portraits V2 (portraits_v2.py) : entrees de palette de portrait, AUCUNE couleur.
+# Colonnes (tabulations) : base (perso de base, hexa) ; ecran (sel = selection / VS / carte / dialogue, 4 palettes ; vic =
+# victoire, 8 palettes) ; entrees (i ou i-j, virgules ; jamais 15, 31, ...) ; regle : spr:j[:dR:dG:dB] (entree j des
+# palettes de sprite 0-2 de la version + decalage par canal, borne 0-15), upper:c (valeur de la couleur c d'Upper, 0-5),
+# fixe (couleur 2 d'Upper) ; raison.
+# Ryu : PORT_COULEUR_BANDEAU_GI=1 (decision de l'utilisateur, 21/11 soir ; recette vars_ro9a47_portraits) : AUCUNE exception,
+# le bandeau suit le gi comme dans les palettes d'Upper, sur tous les ecrans (variantes rouges jamais vues en jeu, bords
+# peu propres, rouge qui debordait sur le haut du col). =0 (defaut, recette vars_ro9a46_portraits, §244) : bandeau 10-14 =
+# les deux rouges du sprite (entrees 13 / 14 de la palette 0 de SFA1 / SFA2). Colonne 6 : condition (portraits_v2.DEFAUTS).
+00	sel	10	spr:13:0:2:2	bandeau, reflet	PORT_COULEUR_BANDEAU_GI=0
+00	sel	11	spr:13	bandeau	PORT_COULEUR_BANDEAU_GI=0
+00	sel	12	spr:13:-2:0:0	bandeau	PORT_COULEUR_BANDEAU_GI=0
+00	sel	13	spr:14	bandeau, ombre	PORT_COULEUR_BANDEAU_GI=0
+00	sel	14	spr:14:-2:0:0	bandeau, ombre profonde	PORT_COULEUR_BANDEAU_GI=0
+# Chun-Li $52 / $72 (ZERO 2 / ALPHA, tenue de SF2) : palette de sprite a la disposition de l'X-isme d'Upper (perso $12),
+# pas celle de $44 : entrees 13 / 14 = brun (pas l'or des accessoires), 6 = brun fonce (pas la tenue). Portrait (dessin
+# normal de $04) : accessoires (regle spr 13 / 14) gardes a l'or d'Upper (couleur 2), reflets de la tenue (spr 6) pris sur
+# l'entree 7 (tenue claire). $5C / $7C (EX) : meme disposition, accessoires jaunes : seule l'entree 6 est reprise.
+id52	sel	24,25,35-38,40,41,56-59,62	fixe	accessoires (or d'Upper)
+id52	sel	26,42	spr:7:0:1:0	reflet de la tenue
+id72	sel	24,25,35-38,40,41,56-59,62	fixe	accessoires (or d'Upper)
+id72	sel	26,42	spr:7:0:1:0	reflet de la tenue
+id5c	sel	26,42	spr:7:0:1:0	reflet de la tenue
+id7c	sel	26,42	spr:7:0:1:0	reflet de la tenue
+id52	vic	24,25,33,34,37,38,56-58,96,112	fixe	accessoires (or d Upper)
+id52	vic	26,40	spr:7	reflet de la tenue
+id72	vic	24,25,33,34,37,38,56-58,96,112	fixe	accessoires (or d Upper)
+id72	vic	26,40	spr:7	reflet de la tenue
+id5c	vic	26,40	spr:7	reflet de la tenue
+id7c	vic	26,40	spr:7	reflet de la tenue
+# (21/11) Ryu, grand portrait de l'INTRODUCTION de l'Arcade (ecran intro) : le bandeau y suit le gi (meme couleur que le
+# gi dans les 6 couleurs d'Upper : il partage les entrees de la palette du gi, comme a la victoire) : non separable par
+# entree, regle gardee (vu en jeu le 21/11 : la palette 2, entrees 32-43, est celle des yeux, pas du bandeau).
+# (21/11) Chun-Li $52 / $72 / $5C / $7C, grand portrait de l'intro : memes remplacements qu'a la selection et a la victoire,
+# sur les entrees de l'ecran intro dont la regle apprise vise les entrees de sprite 13 / 14 (accessoires) ou 6 (reflets).
+id52	intro	60,65-72,76	fixe	accessoires (or d'Upper)
+id52	intro	38,54	spr:7:1:0:0	reflet de la tenue
+id52	intro	39	spr:7:-1:-2:-1	reflet de la tenue
+id72	intro	60,65-72,76	fixe	accessoires (or d'Upper)
+id72	intro	38,54	spr:7:1:0:0	reflet de la tenue
+id72	intro	39	spr:7:-1:-2:-1	reflet de la tenue
+id5c	intro	38,54	spr:7:1:0:0	reflet de la tenue
+id5c	intro	39	spr:7:-1:-2:-1	reflet de la tenue
+id7c	intro	38,54	spr:7:1:0:0	reflet de la tenue
+id7c	intro	39	spr:7:-1:-2:-1	reflet de la tenue

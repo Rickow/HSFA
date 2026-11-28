@@ -1,0 +1,4 @@
+# (banc_unique3, 22/11) sprite_version s3 contre ro9a45 : listes d objets du VERSUS. Les 2 345 images différentes sont
+# TOUTES dans la scène de sélection (A5 2/2/4 ; état des joueurs 00 / 02 / 04 = grille et colonne des versions) :
+# le sprite de version propre à s3. Captures : 90/90 identiques (le banc 2 disait IDENTIQUE).
+versus	versus	listes	442-522 2570-2649 4538-4617 6522-6601 8490-8570 10492-10570 12426-12490 14346-14411 16266-16346 18394-18473 20362-20441 22330-22409 24300-24394 26332-26410 28266-28330 30186-30251 32106-32186 34234-34313 36202-36281 38170-38249 40140-40234 42172-42250 44106-44170 46026-46091 47946-48026 50074-50153 52042-52121 54010-54089 56026-56106 58076-58154

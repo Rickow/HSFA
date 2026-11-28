@@ -24,6 +24,12 @@ local perdues = 0
 local GRAINE = tonumber(os.getenv("GRAINE") or "", 16)
 local LISTE_ADV = tonumber(os.getenv("LISTE_ADV") or "FF4B2E", 16)
 local SN = {}
+-- (banc_unique3, 22/11) without the variables below the inputs are those of the previous version (proved: same traces).
+--   JOUEUR=2: Arcade started and played by PLAYER 2 (2 Players Start, P2 controls, J[2] selected / kept alive; same idea
+--   as portraits_v2/harnais/tournee_arcade_j2.lua) ; BOUTON_SEL="b[,b...]" (1-6 = LP MP HP LK MK HK): validation
+--   button of every selection (cycled: one per selection, e.g. after CONTINUE ; one value = the same button each time),
+--   also on the other screens of the selection scene ; GRILLE_PILOTE=max: grid of the MAX driver (4 cells, see
+--   tournee_hyper_guy_menu.lua) ; SEL_OUT=file: one line per validated selection ($102 $103 $117 $129, button).
 -- (banc_unique, 16/11 : COPIE de menu_arcade/harnais/lua/tournee_arcade_menu.lua ; MENU_DIR corrige pour un curseur
 -- d'arrivee sur VERSUS : construction sans MENU_CURSEUR_ARCADE -> MENU_DIR=Up)
 -- (menu_arcade, 16/11) MENU_START=1 (validation du menu par Start seul), MENU_SNAP=n (capture n images apres chaque arrivee
@@ -34,7 +40,18 @@ local MENU_DIR = os.getenv("MENU_DIR") or ""
 local EN_MENU, NMENU, LOGCUR, DIR_FAIT, DRAPV = nil, 0, -1, false, -1
 for x in string.gmatch(os.getenv("SNAPS") or "", "%d+") do SN[tonumber(x)] = true end
 local J = {0xFF8400, 0xFF8800}
+local JI = tonumber(os.getenv("JOUEUR") or "1")          -- (banc_unique3) human player (1 or 2)
+local PJ = "P" .. JI .. " "                                  -- controls of the human player
+local START = JI == 1 and "1 Player Start" or "2 Players Start"
+local JH, JA = J[JI], J[3 - JI]                              -- human player, opponent
+local BOUTONS = {}
+for x in string.gmatch(os.getenv("BOUTON_SEL") or "", "%d") do BOUTONS[#BOUTONS + 1] = x end
+local NSEL = 0                                               -- selections entered (scene 2/2/4)
+local function bouton() if #BOUTONS == 0 then return "1" end; return BOUTONS[((math.max(NSEL, 1) - 1) % #BOUTONS) + 1] end
+local SEL_OUT = os.getenv("SEL_OUT") and io.open(os.getenv("SEL_OUT"), "w") or nil
+local SEL_FAIT = false
 local GRILLE = {0xff,0xff,0xa6,0x0a,0x67,0xff,0xff,0xff,0xff,0x20,0x03,0x04,0x0b,0x21,0xff,0xff,0x22,0x0c,0x07,0x1a,0x08,0x02,0x17,0x3f,0x00,0x18,0x1b,0x1d,0x1c,0x19,0x01,0x3f,0x1e,0x0f,0x06,0x16,0x05,0x10,0x1f,0x3f,0xff,0x23,0x0e,0x0d,0x11,0x15,0xff,0xff,0xff,0xff,0x69,0x09,0xa8,0xff,0xff,0xff,0xff,0xff,0x3f,0x3f,0x3f,0xff,0xff,0xff}
+if os.getenv("GRILLE_PILOTE") == "max" then GRILLE[3], GRILLE[5], GRILLE[51], GRILLE[53] = 0x26, 0x6b, 0x6d, 0xac end   -- (banc_unique3) MAX driver grid
 local VERS = {0x30,0x40,0x60,0x00,0x31,0x41,0x61,0x01,0x32,0x42,0x62,0x02,0x33,0x43,0x63,0x03,0x34,0x44,0x64,0x04,0x35,0x45,0x65,0x05,0x36,0x46,0x66,0x06,0x37,0x47,0x67,0x07,0x38,0x48,0x68,0x08,0x39,0x49,0x69,0x09,0x3a,0x4a,0x6a,0x0a,0x3b,0x4b,0x6b,0x0b,0x3c,0x4c,0x6c,0x0c,0x4d,0x6d,0x0d,0xff,0x4e,0x6e,0x0e,0xff,0x4f,0x6f,0x0f,0xff,0x50,0x70,0x10,0xff,0x51,0x71,0x11,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x15,0xff,0xff,0xff,0x7e,0x16,0xff,0xff,0x57,0x77,0x17,0xff,0x18,0xff,0xff,0xff,0x19,0xff,0xff,0xff,0x1a,0xff,0xff,0xff,0x1b,0xff,0xff,0xff,0x1c,0xff,0xff,0xff,0x1d,0xff,0xff,0xff,0x1e,0xff,0xff,0xff,0x1f,0xff,0xff,0xff,0x20,0xff,0xff,0xff,0x21,0xff,0xff,0xff,0x22,0xff,0xff,0xff,0x23,0xff,0xff,0xff,0x32,0x42,0x62,0x02,0x15,0xff,0xff,0xff}
 local function u8(a) return mem:read_u8(a) end
 local function u16(a) return mem:read_u16(a) end
@@ -117,21 +134,24 @@ end
 local snapq = {}
 local v = {}
 local function on(p, f) v[p .. "|" .. f] = 1 end
-local function appui(quoi) if k % 8 < 3 then on(":IN0", "P1 " .. quoi) end end
+local PORT_DE = {}                                           -- (banc_unique3) port of each control (P1 Button 5 / 6 are not on :IN0)
+for _, p in ipairs({":IN0", ":IN1", ":IN2"}) do if ports[p] then for fn, _ in pairs(ports[p].fields) do PORT_DE[fn] = PORT_DE[fn] or p end end end
+local function on_b(f) on(PORT_DE[f] or ":IN0", f) end
+local function appui(quoi) if k % 8 < 3 then on(":IN0", PJ .. quoi) end end
 local function selectionne(s)
-  local P = J[1]; local et = u8(P + 5)
+  local P = JH; local et = u8(P + 5)
   if et == 0 then
     local x, y = u16(P + 0x12) & 7, u16(P + 0x16) & 7
-    local d = chemin(x, y, s.base, 0)
+    local d = chemin(x, y, s.base, JI - 1)
     if d then appui(d) else
-      if s.ex then on(":IN2", "1 Player Start") end
-      if k % 16 >= 8 and k % 16 < 11 then on(":IN0", "P1 Button " .. (os.getenv("BOUTON_SEL") or "1")) end   -- (e34) BOUTON_SEL : bouton de validation (couleur)
+      if s.ex then on(":IN2", START) end
+      if k % 16 >= 8 and k % 16 < 11 then on_b(PJ .. "Button " .. bouton()) end   -- (e34) BOUTON_SEL : bouton de validation (couleur) ; (banc_unique3) liste
     end
   elseif et == 2 then
     local c = colonne(s) or 0
-    if s.ex and os.getenv("EX_COL") == "1" then on(":IN2", "1 Player Start") end   -- (e31) Start tenu aussi sur la colonne (grille secrete d'Hyper 0x5C5420)
+    if s.ex and os.getenv("EX_COL") == "1" then on(":IN2", START) end   -- (e31) Start tenu aussi sur la colonne (grille secrete d'Hyper 0x5C5420)
     if u8(P + 0x5C) ~= c then appui("Down") else
-      if k % 16 >= 8 and k % 16 < 11 then on(":IN0", "P1 Button " .. (os.getenv("BOUTON_SEL") or "1")) end
+      if k % 16 >= 8 and k % 16 < 11 then on_b(PJ .. "Button " .. bouton()) end
     end
   elseif et == 6 then
     if u8(P + 0x5C) == s.mode then appui("Button 1") else appui("Down") end
@@ -154,7 +174,7 @@ emu.register_frame_done(function()
   -- titre et menu
   if p0 == 6 or p0 == 4 or (p0 == 2 and p4 == 0) then
     if k > 200 and k % 60 < 6 and k < 900 then on(":IN2", "Coin 1") end
-    if p0 == 6 and k > 300 and k % 40 < 6 then on(":IN2", "1 Player Start") end
+    if p0 == 6 and k > 300 and k % 40 < 6 then on(":IN2", START) end
     if p0 == 4 and MENU_START and k > 300 then   -- (avant 300 : etat A5+0 = 4 de l'amorcage, pas le menu)
       -- (menu_arcade, 16/11) MENU_START=1 : menu valide par Start SEUL (aucune direction, aucune ecriture du curseur) ;
       -- journal du curseur a chaque arrivee / changement, capture MENU_SNAP images apres chaque arrivee
@@ -163,54 +183,59 @@ emu.register_frame_done(function()
       if cur ~= LOGCUR then out:write(string.format("MENU %d image %d : curseur $FF4201=%d drapeau $FF7E00=%02x\n", NMENU, k, cur, u8(0xFF7E00))); LOGCUR = cur end
       if k == EN_MENU + MENU_SNAP then manager.machine.video:snapshot(); out:write(string.format("SNAP %d menu%d curseur %d\n", k, NMENU, cur)) end
       if MENU_DIR ~= "" and NMENU == 1 and not DIR_FAIT then
-        if k % 20 < 4 then on(":IN0", "P1 " .. MENU_DIR) end
+        if k % 20 < 4 then on(":IN0", PJ .. MENU_DIR) end
         if cur ~= CUR0 then DIR_FAIT = true end   -- (banc_unique, 16/11) fait quand le curseur a QUITTE sa place d'arrivee (avant : cur ~= 0, donc Up depuis VERSUS ne partait jamais)
-      elseif k >= EN_MENU + MENU_SNAP + 2 and k % 20 >= 10 and k % 20 < 14 then on(":IN2", "1 Player Start") end
+      elseif k >= EN_MENU + MENU_SNAP + 2 and k % 20 >= 10 and k % 20 < 14 then on(":IN2", START) end
     elseif p0 == 4 then
       if os.getenv("MENU") ~= "1" then mem:write_u8(0xFF4201, 0) end
       local cur = u8(0xFF4201)
-      if cur ~= 0 then if k % 20 < 4 then on(":IN0", "P1 Up") end
-      elseif k % 20 >= 10 and k % 20 < 14 then on(":IN0", "P1 Button 1") end
+      if cur ~= 0 then if k % 20 < 4 then on(":IN0", PJ .. "Up") end
+      elseif k % 20 >= 10 and k % 20 < 14 then on(":IN0", PJ .. "Button 1") end
     end
   end
   if p0 ~= 4 and EN_MENU then EN_MENU = nil; if MENU_START then out:write(string.format("MENU %d quitte image %d : curseur $FF4201=%d drapeau $FF7E00=%02x\n", NMENU, k, u8(0xFF4201), u8(0xFF7E00))) end end
   if MENU_START and u8(0xFF7E00) ~= DRAPV then DRAPV = u8(0xFF7E00); out:write(string.format("DRAPEAU image %d : $FF7E00=%02x (A5+0=%x +4=%x +8=%x) $FF4201=%d\n", k, DRAPV, p0, p4, p8, u8(0xFF4201))) end
-  -- selection : J1 seul
+  -- selection : J1 seul ((banc_unique3) le joueur JOUEUR)
   if p0 == 2 and p4 == 2 and p8 == 4 then
-    if u8(J[1] + 1) ~= 0 and u8(J[1] + 5) < 0xC then selectionne(spec) end
-  end
-  if p0 == 2 and p4 == 2 and p8 ~= 4 and k % 24 >= 12 and k % 24 < 15 then on(":IN0", "P1 Button 1") end
+    if not EN_SEL then EN_SEL = true; NSEL = NSEL + 1; SEL_FAIT = false end
+    if u8(JH + 1) ~= 0 and u8(JH + 5) < 0xC then selectionne(spec) end
+  elseif not (p0 == 2 and p4 == 2) then EN_SEL = false end
+  -- (banc_unique3) validated selection (state $C, also when the scene leaves A5+8 = 4 the same frame)
+  if SEL_OUT and EN_SEL and not SEL_FAIT and p0 == 2 and p4 == 2 and u8(JH + 5) == 0xC then SEL_FAIT = true
+    SEL_OUT:write(string.format("CHOIX J%d image %d selection %d $102=%04x $103=%02x $117=%02x $129=%02x bouton %s\n", JI, k, NSEL,
+      u16(JH + 0x102), u8(JH + 0x103), u8(JH + 0x117), u8(JH + 0x129), bouton())); SEL_OUT:flush() end
+  if p0 == 2 and p4 == 2 and p8 ~= 4 and k % 24 >= 12 and k % 24 < 15 then on_b(PJ .. "Button " .. bouton()) end
   -- graine du hasard imposee pendant la fin de selection (liste des adversaires reproductible)
   if GRAINE and p0 == 2 and p4 == 2 and p8 == 6 then mem:write_u16(0xFF80AE, GRAINE) end
   -- combat
   local adv = {}
-  for _, o in ipairs({J[2], 0xFF8C00, 0xFF9000}) do if u8(o + 5) == 2 then adv[#adv + 1] = o end end
-  local combat = p0 == 2 and p4 == 4 and p8 == 6 and u8(J[1] + 5) == 2 and #adv > 0
+  for _, o in ipairs({JA, 0xFF8C00, 0xFF9000}) do if u8(o + 5) == 2 then adv[#adv + 1] = o end end
+  local combat = p0 == 2 and p4 == 4 and p8 == 6 and u8(JH + 5) == 2 and #adv > 0
   if combat then
     stable = stable + 1
     if stable == 1 and PERDRE_ETAPE and u16(0xFF8114) >= PERDRE_ETAPE and perdues < PERDRE_N
-       and (not PERDRE_J2 or u8(J[2] + 0x103) == PERDRE_J2) then perdues = perdues + 1; PERDRE_ICI = true
+       and (not PERDRE_J2 or u8(JA + 0x103) == PERDRE_J2) then perdues = perdues + 1; PERDRE_ICI = true
        out:write(string.format("PERDUE %d image %d\n", perdues, k))
     elseif stable == 1 then PERDRE_ICI = false end
     if stable == 1 then combats = combats + 1
       out:write(string.format("MANCHE %d image %d J1 %02x/%02x/%02x J2 %02x/%02x/%02x etape %04x decor %04x liste %s\n", combats, k,
         u8(J[1] + 0x103), u8(J[1] + 0x117), u8(J[1] + 0x116), u8(J[2] + 0x103), u8(J[2] + 0x117), u8(J[2] + 0x116),
         u16(0xFF8114), u16(0xFF8100), liste())) end
-    if not (PERDRE or PERDRE_ICI) then mem:write_u16(J[1] + 0x50, 0x90); mem:write_u16(J[1] + 0x52, 0x90) end
+    if not (PERDRE or PERDRE_ICI) then mem:write_u16(JH + 0x50, 0x90); mem:write_u16(JH + 0x52, 0x90) end
     if stable > 60 then
       if PERDRE or PERDRE_ICI then
-        local v1 = u16(J[1] + 0x50)
-        if v1 > 1 and v1 < 0x100 then mem:write_u16(J[1] + 0x50, 1); mem:write_u16(J[1] + 0x52, 1) end
+        local v1 = u16(JH + 0x50)
+        if v1 > 1 and v1 < 0x100 then mem:write_u16(JH + 0x50, 1); mem:write_u16(JH + 0x52, 1) end
       else
         for _, o in ipairs(adv) do
           local vie = u16(o + 0x50)
           if vie > 1 and vie < 0x100 then mem:write_u16(o + 0x50, 1); mem:write_u16(o + 0x52, 1) end
         end
-        local av = (u16(J[1] + 0x12) < u16(adv[1] + 0x12)) and "Right" or "Left"
+        local av = (u16(JH + 0x12) < u16(adv[1] + 0x12)) and "Right" or "Left"
         local t = stable % 40
-        if t < 3 then on(":IN0", "P1 Down") elseif t < 6 then on(":IN0", "P1 Down"); on(":IN0", "P1 " .. av)
-        elseif t < 10 then on(":IN0", "P1 " .. av); if t >= 7 then on(":IN0", "P1 Button 1") end
-        elseif t < 30 then on(":IN0", "P1 " .. av); if t % 6 < 2 then on(":IN0", "P1 Button 4") end end
+        if t < 3 then on(":IN0", PJ .. "Down") elseif t < 6 then on(":IN0", PJ .. "Down"); on(":IN0", PJ .. av)
+        elseif t < 10 then on(":IN0", PJ .. av); if t >= 7 then on(":IN0", PJ .. "Button 1") end
+        elseif t < 30 then on(":IN0", PJ .. av); if t % 6 < 2 then on(":IN0", PJ .. "Button 4") end end
       end
     end
   else
@@ -228,8 +253,8 @@ emu.register_frame_done(function()
       -- abregeable comme dans Upper, et l'abreger change certaines fins (Cammy, Sakura : Upper fait pareil) ; l'oracle
       -- Upper (tournee_greffe) n'appuie jamais pendant la carte
       vp_ = vp_ or (os.getenv("CARTE_PASSIF") == "1" and p4 == 4 and p8 == 2 and mem:read_u16(0xFF800C) == 2)
-      if k % 30 < 3 and not vp_ and not (os.getenv("HIST_PASSIF") == "1" and p4 == 4 and p8 == 2) then on(":IN2", "1 Player Start") end
-      if k % 30 >= 15 and k % 30 < 18 and not vp_ then on(":IN0", "P1 Button 1") end
+      if k % 30 < 3 and not vp_ and not (os.getenv("HIST_PASSIF") == "1" and p4 == 4 and p8 == 2) then on(":IN2", START) end
+      if k % 30 >= 15 and k % 30 < 18 and not vp_ then on(":IN0", PJ .. "Button 1") end
     end
   end
   -- journal

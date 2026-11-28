@@ -7116,3 +7116,674 @@ Agent `reloges_293` (sfa3ha), workshop `work/reloges_293/` (status `ETAT.md`, pe
   `DONNEES_BRUTES=1` must check that its build prints no `ram non classee` (new copied regions = new cases to classify).
 - Open: T_615360 / T_615370 are true pointers to `$FF0E8C-$FF1A94` whose A5 offsets have no Upper -> Hyper mapping
   (`a5_inconnus` `$8E8C-$9A94`): relocated by the base only, as before (not covered by this switch).
+
+### 244. 17/11: Hyper + Arcade candidate ro9a46_portraits: created portrait palettes for ZERO / ZERO 2 / ALPHA (PORT_COULEUR=2, V2)
+
+- Decision (ATTENTES « Couleur choisie sur les portraits », 15/11, graduel; user 17/11: go): Hyper shows one portrait
+  drawing per base character (SFA3's) and forces colour 2 for every version. V2 gives a version player a portrait palette
+  CREATED from the version's sprite palette for the chosen button (`etape3/portraits_v2.py`): per base character and
+  screen, a rule is learned on Upper's 6 colours (entry identical on the 6 -> kept; else portrait = sprite entry j +
+  per-channel offset, j among the sprite entries of palettes 0-2 that vary on Upper; median fallback; 16th words = Upper's
+  colour 2), then applied index for index to Hyper's sprite palette of the version (same layout in SFA1 / SFA2 / SFA3,
+  pilot `work/portraits_v2/PILOTE.md`: 50 / 92 / 1 % exact / within 3 / off by 9+ on Upper, selection). Hand exceptions,
+  entries only (`portraits_v2_exceptions.tsv`): Ryu's selection headband (entries 10-14) takes the sprite's red headband
+  entries 13 / 14 (seen in game: red in SFA1 / SFA2; on the victory screen headband and gi share entries in the same tiles,
+  rule kept); Chun-Li $52 / $72 (SF2 outfit, sprite laid out like Upper's X-ism $12): accessories kept at Upper's colour 2,
+  outfit highlights from entry 7; $5C / $7C: highlights. No colour in the repo: palettes are computed at build time from
+  the ISO modules (ro5 from the extracted modules, ro9 from the sound modules).
+- Integration (`etape3/portraits_v2_image.py`, called by `port_couleur.py` when `PORT_COULEUR=2`; 1 = V1 unchanged, 0 =
+  nothing): Hyper's VS object (S4 now jumps to `talon_vs2` = V1's talon_vs + V2 load through the chargeur's copy routine,
+  then returns after the chargeur's BSR.W), translated PORT_VERSION stubs `port_carte` (map / face-off; version path only:
+  `BEQ.S +2 ; MOVEQ #2,D2` -> `BNE.W` to a 6-byte trampoline placed after the last translated instruction, `v2_carte`
+  takes the same 180 cycles as the original chargeur path, tail return to port_carte's caller) and `port_vict` (victory, version path only: `MOVE.B
+  #2,$129(A4)` -> `JSR v2_vict`; `PORT_COULEUR_VICT=0` skips it). Stubs found by byte pattern (one occurrence asserted),
+  copy routine and palette address read from Hyper's chargeur, no image address hard-coded. Fallback (no V2 block for the
+  id, colour beyond the block, X-ism `$133` negative = alternate portrait) = colour 2 as before. No combat code; Hyper's
+  chargeur 0x31F854 (L2-04) untouched; MAX ids (ZERO 3) never on the V2 path.
+- Cycles matter (measured): a JSR on the COMMON path of port_carte (about 56 cycles, ZERO 3 players included) shifted
+  the course of 10 of the 85 endings (last fight a few frames off, ending reached up to 2 840 frames later); a witness
+  with colour-2 data in the V2 blocks (same code) shifted the same ones, removing the hook removed them; a V2 path 22
+  cycles longer than the chargeur still shifted one (Birdie ZERO). Hence the version-only hook and the cycle-equal
+  `v2_carte` (128-entry pointer table read with (d8,PC,D7.W), no bounds test; ZERO 3 ids whose $117 differs from $103,
+  e.g. $12 / $14, point to Upper's colour 2 = PORT_VERSION). The base path costs 2 cycles more (BEQ.S taken -> BNE.W
+  not taken): no effect on the bench.
+- Space: 86 844 bytes just below V1's stubs ($36AC40-$37FF7B on ro9a46_portraits: code and v2_carte table 780, two
+  80-entry pointer tables, 44 + 44 deduplicated blocks + 4 colour-2 blocks), asserted zero and above the last translated
+  instruction; 48 028 bytes of margin left below; trampoline 6 bytes after the code ($0BF440); `PORT_COULEUR_VICT=0`:
+  ≈ 33 KB. Only `sz3ud.04c` and `sz3.09c` change.
+- Recipe `vars_ro9a46_portraits.txt` = `vars_ro9a45.txt` with `PORT_COULEUR=2` (HA_RECETTE unchanged). Rebuilt
+  `vars_ro9a45.txt` with this code = ro9a45_fige byte for byte (md5sum -c: env.sh only).
+- Measured (`work/portraits_v2/ETAT.md`): in-game sprites captured under each created portrait (Ryu, Chun-Li, Sagat,
+  ZERO 4 buttons, ZERO 2 / ALPHA 6); VERSUS (Ryu / Chun-Li, Sagat / Ken, 32 selections): vs.log identical to ro9a45, only
+  the 41 VS screens change; special characters (Evil Ryu, Cammy, Sakura, Gen, Rolento, Bison, Dhalsim) on the VS: vs.log
+  identical; Arcade (6 routes, ZERO / ZERO 2 / ALPHA): map, face-off and victory portraits change, fights identical;
+  single bench against ro9a45_fige (`banc_ref.sh`, attendus `work/portraits_v2/attendus/ro9a46_portraits_contre_ro9a45.tsv`):
+  EXPECTED DIFFERENCES ONLY: VERSUS vs.log identical, 26 VS screens changed; training, Arcade, continue, game over, 2nd
+  player identical; 40 stages identical; 85 endings: 84 identical, 9 547 / 9 547 captures identical, 05_Z (Adon ZERO)
+  one more sentinel event at the map after a version victory (v2_vict, different cycles from Upper's copy which goes
+  through CONV_A0), journal identical.
+- Not covered (measured): the select screen (portrait shown only before the version is chosen: the short "flash" in the
+  button's ZERO 3 colour cannot be fixed by V2, the version is not known yet) and the big portrait of the Arcade intro
+  (copied Upper code, palettes of the loaded PS2 file + `$129` x $100, 8 palettes: neither PORT_VERSION nor V2; a
+  version shows its `$129` ZERO 3 palette there). Hyper alone (`sfa3hhsfa`): not done.
+
+### 245. 21/11 (work of 17/11): Tooling 2: provenance of every build, ISO name out of the zips, robust emulator stop, frozen copies, generated versions (17/11)
+
+Batch of light tools drawn from the agents' lessons (`work/CARTE/RETOURS_EXPERIENCE.md`, items 4-10; items 1-3 left for
+the MAX-characters work). Workshop `work/outillage2/` (ETAT with every proof).
+
+- **Provenance** (item 4): `scripts/construction/provenance.py`; `greffe_ha.py` writes `PROVENANCE.txt` next to
+  `construction.log` of every graft (workshop builds included), `hsfa_build.py` writes `hsfa-travail/PROVENANCE.txt`:
+  commit and DIRTY state of the paths used, full recipe, options, environment, inputs, caches (graft records, MAX cache,
+  MAX preparation) with content fingerprints, step keys, date, command. Never in a ROM, a zip or a step output; never
+  fails a build (frozen builder without git included). Proof: graft ro9a45 rebuilt with the modified `greffe_ha.py` =
+  `ro9a45_fige` (`md5sum -c` 34/35, `env.sh` only, as on 16/11); 2 s to write.
+- **`hsfa_info.txt` without the ISO file name** (item 6): `paquet_fbneo.py` (both copies) names the source « ISO <size> o »
+  (or `Y_DATA.BIN` / `X_DATA.BIN`) and gives it the fixed date with `SOURCE_DATE_EPOCH`. Proof: Upper built from the ISO
+  under its own name and under another name: same zip `01deb397`; origin/main under the other name: `hsfa_info.txt`
+  differs by the name only. The zips with music streams change by this member only. `tools/bancs/compare_zips.py`
+  rewritten (two zips / folders / outputs, likely cause per member, `hsfa_info.txt` admitted, `--strict`; replays the
+  known counts: ro9a44 -> ro9a45 = 3 members, A_ha vs delivered ro9a44 = 22/32); new `compare_arbres.py`.
+- **`lance_emu`** (item 5): a launcher waiting for a slot is registered (`registre_emu/attente/`) and stopped by
+  `--arrete AGENT|PID` without ever launching; a signal received by `lance_emu` goes to the emulator's group, then
+  kill -9 of the group after `LANCE_EMU_DELAI` (8 s). Proof: private registry (waiting launcher stopped, TERM-deaf
+  command killed, empty group; the previous version launched after the stop and hung 30 s) and a real MAME (SFA3 at
+  real speed ignored SIGTERM for 8 s: killed, no orphan, registry clean). To be installed in `work/outils` when idle.
+- **Daily bench** (item 8): `banc_jour.py --bilan` reads `banc_unique/runs/jour_<date>_<greffe|max>/RESUME.md` in place
+  and merges verdict and table into the day's summary (title, exit code); `banc_jour.sh` calls it instead of copying.
+- **`test_windows.py`** (item 9): `--natifs` (default `$HSFA_NATIFS`) checked at start for the parts that need it;
+  complete host folder built by `natifs.py` with zig: 59 OK.
+- Workshop only (not in the repository): `work/outils/fige_construction.sh` (item 10, one way to freeze: links kept,
+  MD5SUMS checked against the source, read-only, role line); `work/CARTE/fais_carte.py` (item 7): current version read
+  from `HA_RECETTE` / `UM_ETAT` (it read `HA_ETAT` = ro9a41), build settings of every kDrive delivery read from the zip's
+  `hsfa_info.txt`, generated block of current versions in CARTE.md §2.
+
+### 246. 17-21/11: L3 of the MAX integration after the mid-term review, on ro9a45 (CONV twin with the 4 language cases, guards, MAX recipe vars_ro9a45_max)
+Agent `l3max` (hsfa). Review `work/l3_max_greffe/REVUE_MI_PARCOURS.md` (16/11), status `ETAT.md` (block of 17/11). Branch
+`l3-ro9a45` of the agent's clone, rebased on d77625c; nothing published. `MAX_ARCADE` stays out of every recipe until
+Eagle has his own ending (D5).
+- **Rebase and rebuild**: the MAX cache was regenerated from `max/` of the rebased tree (Yun's secret-fight scene,
+  f77eb6a, renumbers the MAX scenarios from 169: Eagle's unchanged) and the MAX preparation redone (107 / 16
+  correspondences, as before); every proof below is on constructions of the rebased tree, each with a `.commit` file
+  (commit, recipe, md5 of the MAX cache and preparation).
+- **Lot F, scenarios**: the MAX converter now produces 21 scenarios for 20 places in the T4 copy of `0x970F40`: the build
+  stopped on its assertion; room for 24 (numbers still read from the converter output).
+- **CONV path twin, the 4 language cases**: a twin replays ONE path and converts nothing, so all the cases read at its site
+  must be tagged and their original values in the reference's leaf (CONV study §3 C, conditions 1-2), now asserted in
+  greffe3. The language-0 case of `T_61B570` / `T_61C0C0` (copy of `0x67E2A0`, never read in the US configuration) was
+  left untagged: read through the twin it would have returned an unconverted PS2 address. It now holds its own value
+  already converted through the graft window (`$E225B0` -> `$01E2E5B0`, computed from the windows): same target and same
+  cost as the original, no T4 byte. Only readers of the two tables: the two `LEA` of the copied Upper readers (map of the
+  image; no data pointer to them). Static: `recense_bascules.py` 8 cases, all covered; `11_cases_jumeau.py`: 6 T4 + 2
+  converted, 4 / 4 in the same leaf; CONV tree unchanged (21 leaves).
+- **A redirected data pointer requires the twin** (review §4 b): `ptr=` without the twin stops the build unless the named
+  diagnostic derogation `CONV_JUMEAU_SANS` is set (warning in the log); `ptr=TABLE` without `@SITE` is an error.
+- **No silent fallback**: `@dlg` stops when a MAX id has no dialogue choice in the converter output; `MAX_BIO=1` requires
+  `MAX_ARCADE=1`; `CONV_JUMEAUX` requires hardware tagging; the natives' animation block must end before the next PS2 window
+  of the graft (944 bytes left before `$D60000`); a MAX bio file must fit its `$1000` step in T4.
+- **MAX recipe** `vars_ro9a45_max.txt` = `vars_ro9a45` + the 7 MAX switches (as `vars_ro9a44_max`), now used by the builder
+  (`HA_RECETTE_MAX_BASE = "vars_ro9a45.txt"`, `HA_RECETTE_MAX = "vars_ro9a45_max.txt"`, were ro9a41: independent review B1).
+  Control build of `hyperarcademax` through the builder (PSP ISO EU): MAX base and MAX graft identical to the workshop builds
+  (168 / 168 and 173 / 175 files, the 2 others are logs naming the preparation folder).
+- **Lot G keeps the original value of `T_5b59d0` [40]** (AI block jump: the index is a word of the AI script, read by the
+  natives in combat; the original reads the next table by overflow): the MAX value comes with step 5 and its proof
+  (review B3). The lot-G content check (`essais/09`) now reads both JMP and JSR forms (12 tables).
+- `MAX_ARCADE` / `MAX_BIO` are written to `env.sh` when set, and the translator stops when `MAX_ARCADE` disagrees with
+  `greffe.json` « x2_zone » (review F3).
+- **Proofs** (unique bench `banc_ref.sh` against `ro9a45_fige` / `ro9a45_jumelle_fige`, MAME fork): switches off =
+  ro9a45_fige 34/35 (`env.sh`). MAX recipe v45 and steps 2-3 candidate f45 (`MAX_ARCADE CONV_JUMEAU MAX_BIO`): each
+  « expected differences only »: versus 90/90 captures, training, arcade, continue, game over, 2nd player identical; 85 / 85
+  endings OK, 9 547 / 9 547 captures, journals, seeds and capture lists identical, only the sentinel files differ (code
+  addresses of the sentinels: the MAX base moves the code); 40 / 40 stages identical (twin builds `TIRAGE_CPU=0`, MAX
+  preparation made on a twin base). Compared image old / new code: program ROM identical, 4 bytes in each data image =
+  the two language-0 cases. Candidate rebuilt at the head = the benched one (195 files). The bench compares a MAX build to
+  a non-MAX reference only through a view without `hsfa_gfx_max.bin` (`--jeu greffe`): otherwise `HSFA_GFX` and the game
+  name make the contexts « not comparable ».
+- **Combinations** (built and compared statically): `MAX_BIO=0` (2 image bytes: entry 40 of the loader table, MAX data);
+  `PORT_COULEUR=2` on the candidate (same 6 ranges as ro9a46_portraits on ro9a45, no MAX byte: V2 only takes ids
+  `$30-$7F`); `PORT_COULEUR=1` is in the MAX recipe. Negative tests: `MAX_ARCADE` without twin and `MAX_BIO` alone stop;
+  `X2_SAUF=683c28,681fd2` and `CONV_JUMEAU_SANS=diagnostic` (2 warnings) build.
+- **Left**: Eagle's ending (step 4), AI (5), counters / guard / defence / projections / burns (6), step 7 (twins
+  deduplicated by path, masks read from the EBOOT, `0x30000008`, T4 map), JSON output of the dialogue converter (asked to
+  the MAX session).
+
+### 247. 21/11: Upper MAX max62: special fight intros of the MAX characters read on the PSP (Bison no longer throws Ken)
+
+User report: Arcade with Yun (and Ingrid), entry of the final battle: Bison grabs a knocked-out KEN and throws him
+(`work/yun_bison/`). Cause: `agrandit_max.py` grows the special-intro table `0x74C770` (rel16, (opponent id, code)
+pairs) by copying entry 0 (Ryu) for Yun / Ingrid and the slot `$27` list for Maki; no MAX block was posted.
+Workshop `work/max62/` (ETAT with every measure).
+
+- **Fix** (MAX session: `max/outils/convert/intros_max.py`, a1339d6, reads the PSP table `0x21D5A4`, Upper code =
+  2 x PSP code, PSP-only codes without an Upper handler dropped; part outside `max/`: `regen_max.py` runs it,
+  `integre_max.py` posts one `bloc_rel16(0x74C770, id, list)` per MAX under `MAX_INTROS_PSP`, default 1). Lists:
+  Eagle `0B:00 15:0C 20:00` (was empty), Maki `0A:00 0D:00 07:00` (was `0A:00 16:00 23:00`), Yun `21:00 22:00` and
+  Ingrid `09:00 0A:00 17:00` (both were Ryu's `01:02 09:00 0A:04`); dropped: Eagle `0A:10`, Yun `0A:0F 1E:0E 1F:0E`
+  (no Upper handler: the PSP Fei-Long scene is not made, owner's decision).
+- **Build**: `UM_ETAT = "max62"`; zip `sfa3umhsfa.zip` md5 33cc64a5 (CRC 217703CA), same from the US and the EU PSP
+  disc; code map unchanged; the `0x74C770` copy grows 384 -> 414 bytes, the 23 following copies of `$E80000` move by
+  `$20` (pointers in `sz3ud.03c` 58 bytes, `04c` 2, `06c` 4; `ext_e80000` +32 bytes).
+- **Witness** `MAX_INTROS_PSP=0` (replayed outside `hsfa_build`, which filters the environment): build = max61 byte for
+  byte (149 files; only `construction.log` / `sfa3max_cache.txt` paths differ).
+- **Final battle, measured** (PC taps on the knocked-out object creator, captures from the entry `A5+8 = 6`): max61 Yun
+  and Ingrid create the KO object (Ken); max62: never; Yun gets Bison's normal entrance (teleport) and his own intro
+  (Yang back to back), Ingrid gets code 0 (Bison already standing); Eagle and Maki unchanged.
+- **Single bench** `banc_ref.sh` against max61 (`runs/max62_contre_max61`, `attendus/max62_contre_max61.tsv`): « DIFFERENCES ATTENDUES SEULEMENT »: Arcade 4/4 expected (first difference at the entry of a fight whose intro changed: Eagle vs Guile, Maki vs Sakura, Yun vs Dee Jay, Ingrid vs Evil Ryu), crossed 64/64 and native endings 35/35 identical. Frozen copy `work/banc_coups/max62`.
+- Known: Yun's line « Fei-Long!! » now names nobody on screen (PSP scene with Fei-Long knocked out not made).
+
+### 248. 21/11: Hyper + Arcade candidate ro9a45_sprite: the select sprite stays on the version screen, in the hovered version's colours (SPRITE_VERSION)
+
+- Decision (user, 21/11, ATTENTES « Menus d'Hyper + Arcade » (1)): on the version screen (ALPHA / ALPHA2 / ALPHA26 /
+  ALPHA3, after the character), the big portrait leaves as before, the small sprite of the character stays at its place
+  and takes at once the colour of the version under the cursor; layout A of the proposals of 19/11
+  (`work/menus_hyper/propositions_utilisateur/version_A_liste_et_sprite.png`: vertical list, sprite and name banner at
+  the bottom left). Hyper + Arcade only.
+- Probed first (`work/menus_hyper/sprite_version/ETAT.md`, MAME of the bench on `ro9a45_fige`): the sprite (class $10
+  type 3, va 0x339250) and the name banner (type 2, va 0x337150, two pieces) wait in sub-state $7 = 4 for
+  `BTST #0,$3D(A4)` (character validated) and then slide out; `$103` is NOT the hovered version on arrival (Hyper writes
+  it on a cursor move only, `T_5c5380[$117 x 4 + column]`, bytes indexed XOR 1); validation sets `$3D` bit 4 (set with
+  bit 0 for a character without versions: version screen skipped); the select-sprite loader (va 0x3429f0) and Hyper's
+  combat loader (0x60D50) read the same table `T_6452E0` at the same offset `$129 x $A0` with the same X-ism rule (combat
+  by `$103`, select sprite by `$117`); after validation `$129` is masked by `T_5c5550[$103]` (3 for the 4-colour SFA1
+  versions). At Hyper's place the version list (labels class $21 type 7, y table `T_5b4fa0`; cursor class $10 type 6,
+  y table `T_5c6b90`; both single readers) is drawn over the kept sprite.
+- Change (`etape3/sprite_version.py`, called by `mame_test.py` after PORT_COULEUR): B1 / B2 in place
+  (`BTST #0` -> `#4,$3D(A4)` in the sprite and banner objects: same size and cycles; the sprite and the banner stay until
+  the VERSION is validated, then slide out as before); P1 (arrival on the version screen, va 0x31aa7c) and P2 (cursor
+  move, va 0x31adfc - 4) jump to two talons at `$364000` (112 bytes, `re/allocations.tsv`) that run the original
+  instructions and then Hyper's select-sprite loader for id = `T_5c5380[$117 x 4 + $5C]` (the id Hyper writes on a move)
+  and colour = `$129 AND T_5c5550[id]` (the mask applied at validation; the VERSUS mirror +1 is not anticipated):
+  the first palette of the version's combat palettes, no colour added; Y1 / Y2: the two y tables packed above the sprite
+  (centres 36 / 52 / 68 / 84 px instead of 64 / 96 / 128 / 160; the mock-up's 41 / 59 / 77 / 96 still touched Sagat and
+  Birdie). Tables, loader and the BSR target read from the code; no image address in the code. Nothing per frame on the
+  grid, nothing in combat. `SPRITE_VERSION=garde` (witness: B1 / B2 alone; not used, the bench had nothing to separate);
+  `SPRITE_VERSION_LISTE=0`: list left at Hyper's place (tried on a prototype: ALPHA26 / ALPHA3 and the cursor over the
+  sprite). Independent of PORT_COULEUR (built with `PORT_COULEUR=2`: = ro9a46_portraits + these sites only;
+  `PORT_COULEUR=0`: not built). Unknown values are refused.
+- Recipe `vars_ro9a45_sprite.txt` = `vars_ro9a45.txt` + `SPRITE_VERSION=1` (HA_RECETTE unchanged). `vars_ro9a45` rebuilt
+  with this code = ro9a45_fige byte for byte (md5sum -c: env.sh only); the candidate changes `sz3ud.04c` and `sz3.09c` only.
+- Measured: hovered palette = first combat palette of J1 for the validated version, 8 / 8 (Sagat ZERO b1, Chun-Li ZERO 2
+  b6, Ryu ZERO b6 with the masked colour, Evil Ryu ALPHA b1, Sagat ALPHA b6, Zangief ZERO 2 b3, Birdie ALPHA b2, Chun-Li
+  ALPHA b4; a ZERO 3 palette against the ZERO combat: different); arrival and return to ALPHA give the same picture;
+  all 20 characters with versions on the normal grid hovered (button 1); VERSUS: J2's sprite and banner stay on the right
+  likewise; 2nd VERSUS selection after an X-ism match: `$133` back to 0 on arrival, arrival / move loads done for J1 and J2. Single bench `banc_ref.sh` against ro9a45_fige
+  (`banc_unique/runs/sv1_contre_45/RESUME.md`, expected file `work/menus_hyper/sprite_version/attendus/
+  ro9a45_sprite_contre_ro9a45.tsv`): « expected differences only »: VERSUS vs.log identical, 90 / 90 captures; training,
+  Arcade identical; continue, game over, 2nd player: journals identical, 2 select-screen captures each (sprite and banner
+  kept); 40 stages identical; 85 endings: journals, seeds, .sf, durations and 9 547 / 9 547 captures identical, only
+  sentinel events of the select screen (frames 427-593: sprite slide-out moved to the version validation, next screen's
+  labels in a neighbouring object slot, a banner piece's parity byte, the sprite drawing count). The added drawing
+  during the version screen does not shift the course of any game (the hooks cost nothing per frame on the grid).
+  Frozen: `greffe_arcade/constructions/ro9a45s_fige` (= workshop build `c/s2` from the committed tree; ROMs = `c/s1`
+  of the bench).
+- Seen, left as is: between the character button and the arrival of the list (about 32 frames) the sprite shows the
+  ZERO 3 colour of the button (PORT_COULEUR rule, like the big portrait's flash); with Start held at validation (secret
+  version table `T_5c5420`) the sprite slides out in the hovered (`T_5c5380`) colours.
+- Afternoon of 21/11 (user's review of the boards): list packed = kept; two additions, default on:
+  - `SPRITE_VERSION_APPUI`: from the character's button, the sprite takes the palette of the version the cursor will
+    arrive on (no more 32 frames in the ZERO 3 colour of the button): a talon in the follower's RELOAD branch only (run
+    when `$3D` / `$3F` / `$55` change, i.e. the frame after the button), between the character's and the version's
+    validation; otherwise Hyper's load.
+  - `SPRITE_VERSION_FLECHE`: small cursor arrow on the version list. Hyper's arrow (2 tiles of the common bank e545,
+    `$12D1` / `$12D2`, plus Y-flipped copies) shares its animation (index `$18` / `$19` of `$0F8598`) with the mode and
+    X-ism lists; only the version phase of the arrow object is redirected (va 0x340370, once) to our script and two
+    copies of Hyper's frames with slot-0 codes `$6FF0` / `$6FF1`. Tiles made at build time from the ISO (bank 545 tiles
+    = the arcade ROM's `$3E4C0` / `$2320F`) by a reduction rule (rows 5..15 and columns 2..16 of the pair, one out of two,
+    tip kept), `etape3/fleches_menus.py` (reusable: SHADALOO plates), written to `decors_gfx/menus_hsfa.bin` (graphics
+    `$284F000`, codes `$509E0`-`$509E1`) with a `plan.tsv` line (the E1 stage mechanism, read by `paquet_fbneo.py` and the
+    benches), `banques_hx/f545.bin` extended. No small arrow exists in the graphics region (searched). Pitfall: Hyper's
+    frame reader aligns its long pointer on 4: frames must be 4-aligned like Hyper's (misaligned copies were read
+    shifted, then an address error).
+  - Rare cases (Start held at validation: secret grid; VERSUS mirror +1): preview colour only, the chosen version and
+    colour are Hyper's, combat unchanged (hovered palette = combat palette 8 / 8 again); not corrected (secret-grid
+    palettes partly have another layout, e.g. Chun-Li SF2 outfit, on the ZERO 3 drawing; the mirror needs the other
+    player's state).
+
+### 249. 21/11: Hyper + Arcade candidate ro9a47_portraits: V2 on the Arcade intro portrait; Ryu's headband follows the gi
+
+- Requests (user, 17/11 and 21/11): the big portrait of the Arcade INTRODUCTION follows the version's colour too (place
+  decided 21/11, D-E: T2); Ryu's red headband in the created portraits: first « the top of the collar is a shadow »,
+  then (21/11 evening) no red headband at all (« variants never seen in game, poor edges »); select portrait in V2 from
+  the character's button (« tant pis pour le flash »).
+- Recipe `vars_ro9a47_portraits.txt` = `vars_ro9a46_portraits.txt` + `PORT_COULEUR_INTRO=1 PORT_COULEUR_BANDEAU_GI=1`.
+  Sub-switches of PORT_COULEUR=2, default 0 (independent review B1: an existing recipe keeps its meaning;
+  vars_ro9a46_portraits rebuilt = ro9a46p_fige to the byte), refused at 1 without PORT_COULEUR=2.
+- INTRO (`etape3/portraits_v2_intro.py`): the intro scene (copy of Upper) copies 8 palettes from the player's « anim »
+  file ($C0BC(A5) + 4 + $129 x $100; files 486-521, index = Upper's 0x60AD90[$117]). Rules learned per base character on
+  these palettes (screen 'intro' of `portraits_v2.py`), applied to the version's sprite palettes; 80 ids x 6 colours
+  (colours beyond a version's = the file's ZERO 3 palette; no bound test needed: $129 <= 5), 67 584 bytes in T2 $61A000
+  (ext_61a000.bin: bench via ext_liste.txt / banc_mem.lua, core via hsfa_trous.bin +$208000; T2 not declared as a direct
+  68K zone: only the talon reads it). The site is a COMMON path (ZERO 3 too): JMP to a talon cycle-equal to the original
+  on its three paths (ZERO 3: 404 cycles with CONV_A0, colour via the stack and the long swapped through D7; version:
+  table by $103 + delay; version in X-ism ($133 < 0, replacement file of stub_pj): original pointer with CONV_A0's
+  constant offset, no call, + delay). Cycles computed at build time from the produced words and the site's original
+  bytes; CONV_A0 evaluated on the built tree for ALL 36 anim files of the per-player loader (same cost 274 and same
+  offset, else the build stops). Ryu's headband in the intro shares the gi's entries (palette poke probe). Chun-Li
+  $52 / $72 / $5C / $7C: same replacements as on the select / victory screens.
+- BANDEAU_GI: the exception « Ryu, select entries 10-14 = the sprite's reds 13 / 14 » is taken only at 0 (conditional
+  column of `portraits_v2_exceptions.tsv`); at 1 the headband follows the gi on every screen, as in Upper's palettes.
+- SELECT (`PORT_COULEUR_SELECTION`, `portraits_v2_image.pose_sel`, OUT of the recipe): in the reload branch of the
+  portrait follower, between the character's button and the version's, V2 palette of the arrival version (column 0).
+  Limit found by the independent review (B2) and seen in game: the follower reloads only when ($3D, $3F, $55) change, so
+  a button that keeps $129 (MP at the 1st choice, same button as the previous match) gives no V2. Cost per reload (off
+  combat, every cursor move on the grid): +44 cycles (not validated), +72 (version validated), about +150 (validated,
+  no V2 block). Way (a) for a next lot: load the V2 palettes at the character's validation (va 0x31A5F8), once per
+  selection, after probing the player -> palette case of the portrait (J1, J2, VERSUS, 2nd selection).
+- RESULTS: see the bench line of work/portraits_v2/ETAT.md (n1_contre_45); witnesses: vars_ro9a46_portraits =
+  ro9a46p_fige, vars_ro9a45 = ro9a45_fige, vars_ro9a45_sprite = ro9a45s2_fige (to the byte, env.sh / PROVENANCE only);
+  with SPRITE_VERSION=1 the bytes are the exact union of both candidates. Not played on the FBNeo core (T2).
+- Plates (PRIVATE): work/portraits_v2/col/planche_bandeau_ryu.png, intro/planches/*.png.
+
+### 250. 21/11: Final battle intro (Bison throws a knocked-out fighter): Yun shows Ken in Upper MAX; the graft has no such scene
+
+User report (zip "portraits V2"): Arcade with Yun, start of the final battle: Yun on the left, Bison arrives, a
+knocked-out fighter lies on the floor, Bison grabs and throws him; it is Ken, Fei-Long expected. Workshop
+`work/yun_bison/` (ETAT with every probe; harness `harnais/yb.py` + `harnais/intro_bison.lua`: captures of the entry of
+the boss fight, read / write / PC taps, object and RAM dumps aligned on the entry of `A5+8 = 6`).
+
+- **Not the graft.** Yun (`$2D`) is not selectable in Hyper + Arcade (ZERO 3 ids `$00-$25`, no MAX). The scene
+  reproduces exactly in **Upper MAX** (`max61`): Ken on the floor, Bison jumps on him and throws him, then Yun's own PSP
+  line « Fei-Long!! ». Ingrid (`$2E`) gets the same Ken scene (measured).
+- **Mechanism (Upper, read in the code and confirmed by taps).** `0x74C770` = special round intros: rel16 header of 40
+  offsets by id `$103`, lists of (opponent id, code) pairs ending with a negative byte. Two readers: va `0x244CB0`
+  (left fighter, `$124 = 0`: its own list, key = opponent id, codes `T_61A930`) and va `0x2450D8` (right fighter,
+  `$124 != 0`: the OPPONENT's list, key = its own id, codes `T_61A970`); each sets its own `$32A`. Ryu's list:
+  `01:02 09:00 0A:04`; Bison (right) finds `0A:04` -> code 4 -> `$32A = 6` -> `T_61A740[3]` (va `0x236B40`) creates
+  the type `$42` object « fighter knocked out » (creator va `0x1DFFE0`, parent = Bison; PC tap on its call va
+  `0x236BD0` with A6 = Bison). Its 5 sub-types (`T_618F90`) put the knocked-out id as a constant: Ken, Bison, Zangief, Sakura, Bison. **Upper has no Fei-Long version**; Fei-Long is what the
+  user expects from the PSP (not surveyed on the PSP yet). `0x61BDB0` (« special opponent ») is not read in this scene (tap with a control range).
+- **Cause in Upper MAX.** `agrandit_max.py` (tree used by max61: `tools/integration-max/upper_max/integration_2b31/ag/
+  untranspile/`, l. 206-208; same rule in `upper/untranspile/`), kind `rel16`: entries 45-46 (Yun, Ingrid) take
+  `vieux(40 * r)` = entry 0 = Ryu's list, and no MAX block is posted for `0x74C770`. PC taps: Yun (image 42805) and
+  Ingrid (41154) run exactly Ryu's path (Upper, image 36954). Fix belongs to the MAX session (PSP survey of the MAX
+  special intros, one block per MAX read from it; a Fei-Long scene, if the PSP has it, = new sub-type, i.e. added
+  code): request in `work/echanges/MAX.md`.
+- **Graft (separate finding).** Hyper + Arcade has none of Upper's special intros at the final battle: Ryu gets Hyper's
+  Bison entrance (teleport), no Ken on the floor, then Upper's dialogue « Ken!! »; R. Mika: no Zangief at her side.
+  Hyper has neither the table (Ryu's list bytes are absent from the ro9 module) nor the field (Hyper's `$32A` is a
+  fight counter); the creator and the sub-type handlers are grafted copies, with no knocked-out fighter in the two graft runs
+  measured (Ryu, R. Mika). Porting Upper's special
+  intros into Hyper's fight engine = added fight code: decision of the owner (principle 1); listed in the known
+  problems. Expected for every character and version (the data block of `0x74C770` is copied into the graft, its reader is not
+  seen at work), measured on Ryu and R. Mika only.
+- No recipe change: `vars_ro9a47_yun.txt` not created (nothing to switch for Yun in the graft).
+- Follow-up: the Upper MAX cause was fixed in max62 (§247: Yun / Ingrid no longer take Ryu's list); the graft finding is A_APPROFONDIR n° 25 (« later with the rest »).
+
+### 251. 22/11: Hyper + Arcade, stages E2 milestone A (mechanism in place, empty list, out of service)
+
+- Decisions (user, 21/11; ATTENTES « Décors E2 », « E2, bases de plans »): D-A to D-I of `work/decors_proto/PLAN_E2_ro9a45.md`;
+  plane bases by way (c+) (way (A) measured: 8 cycles per frame IN fight on every stage, refused by the user's condition);
+  milestone B with planes only first (D-E3-2).
+- Recipes `vars_ro9a45_decors.txt`, `vars_ro9a45_max_decors.txt` (OUT of service; `HA_RECETTE*` unchanged) = base +
+  `DECORS_LOTS=1 DECORS_FAM=1 DECORS_BASES=ordre DECORS_68K=1 DECORS_LOTS_F351=0`; `DECORS_DONNEES` = converters' lots (converter
+  outside the repository: to be versed before any service). Every switch defaults to 0 (ro9a45 to the byte).
+- DECORS_FAM: the 15 tables read through `$100` unified at 93 entries in T3 `$668000-$6A52FF` (`decors/decors_tables.{py,tsv}`);
+  26 reader constants redirected; lot of the 6 jump tables at 93 entries; family copies of the s2 / s3 plane routines
+  (`decors/decors_copies.py`, placed after the block 0x15A530-0x15ADD0); T3 joined to the 68K zone `$4E8000-$700000`; image data
+  base fixed at `$C2000` (asserted). DECORS_BASES=ordre: family order stub in ORDRE (jal form: a terminal `j` is not translated
+  in these zones) + a 3rd branch in the victory stub only (BMI.S, 8 cycles off fight on Upper stages: contournement F1).
+  DECORS_68K: Bison SFA2 scroll3 handler in 68K at `$380000`, never executed while the list is empty.
+- Translator (greffe only): `HSFA_DATA_BASE_MIN`, `HSFA_GREFFE_ZONES_PLUS`, `HSFA_REFS_PLUS`, `HSFA_DECORS_68K`.
+- Independent review (Fable, `work/decors_e2/RELECTURE.md`): B1 = ending 1d_Z3 tile from E1 (f351, Upper's common screen bank,
+  extended over a code `$88EC` the base emits and removes) -> `DECORS_LOTS_F351=0`; F1-F11 handled (F6 with E3). Delta review:
+  D1 (f545) was a probe artefact (sonde_obj0 reads raw-list leftovers), measured with `lua/retstat.lua`: 55 879 converted lists
+  identical frame by frame, 0 object removed in `$8000-$A32F`, positive control 1d_Z3.
+- Proof (single bench 2, both drivers, constructions of 8335690 = c1e0c0d in bytes): 85 endings expected only (9 547 / 9 547
+  captures), VERSUS 90 / 90, stages 160 / 160; training, arcade, continue, game over, j2 on 06d00b3 (byte-equal except Bison's
+  unreachable 68K, the trampoline and f351.bin). Not covered: Japanese, combinations with PORT_COULEUR=2 / SPRITE_VERSION.
+- Merge note: `mame_test.py` and the construction README kept both the portraits V2 block (§249) and the E2 block.
+
+### 252. 22/11: Hyper + Arcade candidate ro9a48_portraits: V2 select portrait loaded at the character's validation
+
+- Request (user, 21/11 and 22/11, seen in game with Dan and Rolento at HK): on the character select, the big portrait
+  takes the V2 palette of the version even when the button keeps the colour already in $129 (MP at the first choice,
+  the previous match's button): before, the portrait stayed in the ZERO 3 colour while the sprite (SPRITE_VERSION)
+  took the version's.
+- Probed (ro9a47b_fige; sonde_case.lua on the bench's own parts): the portrait's palette case = 4 x $100(player): J1
+  cases 0-3 (follower object $FFB780), J2 cases 4-7 ($FFB700), in Arcade, VERSUS (31 selections), after a continue, for
+  a challenger J2, and in an Arcade started on the 2P side (tournee_arcade_j2.lua). The follower reloads (same frame as the validation) only when ($3D, $3F, $55) change.
+- `etape3/portraits_v2_image.pose_valid` (PORT_COULEUR_SELECTION, default 0): site right after MOVE.B D0,$129(A6)
+  (va 0x31A5F8; MOVE.B D0,$160(A6) ; MOVE.W #$20,$3A(A6) -> JSR v2_valid ; NOP ; NOP), once per character validation:
+  id = T_5c5380[$117 x 4] (column 0 = the list's arrival column), colour = $129 AND T_5c5550[id] (Hyper's mask at
+  the version's validation), the 4 V2 palettes (tab_sel, the VS ones) copied into case 4 x $100(player);
+  D0-D1 / D5-D7 / A0-A1 saved; MOVE.W #$20,$3A(A6) replayed last (the original's flags at the return) and $100(player)
+  masked to 0 / 1 (independent review of 22/11, no blocking point). The follower's hook (pose_sel, 21/11) is KEPT: when $129 changes, the follower reloads
+  right after and, without it, would overwrite the V2 palettes with the ZERO 3 colour.
+- Cost (off combat, common path, ZERO 3 included; computed at build time on the produced words): validation site 28
+  cycles -> 298 (+270, ZERO 3 / no version), 562 (+534) + the 4-palette copy (version with a V2 block), once per
+  selection; stack: deepest point of the 16 tasks unchanged (bench parts versus / continue / j2, 746-824 bytes left of
+  $380); follower hook per reload (unchanged since 21/11): +44 /
+  +72 / about +150.
+- Recipe `vars_ro9a48_portraits.txt` = `vars_ro9a47_portraits.txt` + `PORT_COULEUR_SELECTION=1`.
+- RESULTS: single bench s1_contre_45 (before the review fixes) against ro9a45_fige: EXPECTED DIFFERENCES ONLY (VERSUS as
+  §249; training, Arcade identical; continue / game over / J2: capture 0007 only, the select portrait in V2; 40 stages
+  identical; 85 endings: 84 identical + 05_Z (§244), 9 547 / 9 547 captures). After the review fixes (5774b3e, main
+  e878085): targeted bench t1_contre_45 (endings, VERSUS, continue, J2): same verdict (ending 0d_Z2, truncated by the
+  full disk of 22/11 11 h 01, replayed: identical). Witnesses to the byte at that HEAD: vars_ro9a45 = ro9a45_fige,
+  vars_ro9a47_portraits = ro9a47b_fige, vars_ro9a45_sprite = ro9a45s2_fige, vars_ro9a45_decors + DECORS_DONNEES =
+  decors_e2/c/G; V2 + stages (vars_ro9a45_decors + the switches of vars_ro9a48_portraits) builds, Arcade to the victory
+  with the same journal as the stages alone. Independent review of 22/11 (portraits_v2/RELECTURE.md): no blocking point.
+  Frozen: ro9a48b_fige (candidate), ro9a48bs_fige (with SPRITE_VERSION=1, trial zip livraison_t).
+- Limits: the sprite (sv_recharge) still reads $5C (may hold the previous selection's column at a 2nd selection),
+  the portrait reads column 0: at a 2nd selection they could show two different versions for ≈ 16 frames (not seen).
+
+### 253. 22/11: Hyper + Arcade candidate ro9a45_modes: the hidden SHADALOO modes by left / right on the mode screen, with their own plates (MODES_SHADALOO)
+
+- Decisions (user, 21/11 and 21/11 21:58, ATTENTES « Menus d'Hyper + Arcade » (2)): on the mode screen (NORMAL / MAZI /
+  SAIKYO / CLASSIC), left or right switches the mode to its hidden S-ISM SHADALOO of the same colour and back: NORMAL <->
+  STALKER (SHADALOO-C), MAZI <-> SF III (B), SAIKYO <-> SF II' (D, SF2' rules), CLASSIC <-> MVSC (A); plates in the
+  game's own font (letters T / E / F / V drawn, variant B; prime of SF II' drawn, straight form); Hyper's big grey arrow
+  replaced by two small arrows around the chosen plate (the reduced arrow of §248); Start + direction NOT kept; up /
+  down stay locked on a hidden mode as in Hyper; same for J2 in VERSUS. Hyper + Arcade only.
+- Probed (`work/menus_hyper/plaques/ETAT.md`, 22/11, MAME of the bench on `ro9a45_fige`): mode cursor = player `+$5C`,
+  0-3 the modes, 4-7 hidden (4 = A CLASSIC, 5 = B MAZI, 6 = C NORMAL, 7 = D SAIKYO); its only writer on this screen
+  (va 0x31bc0c..) indexes `T_d6380` by cursor + 8 (up) / + $10 (down) / + $18 (Start held and left / right) / + $18 more
+  when the character has no SF II' mode (`$103 >= $24` or `T_d63d0[$117] = 0`: SAIKYO does not toggle); rows 1-2 keep
+  4-7 (up / down locked: done by the table); validation maps 4-7 to `$123` / `$133`. Display: arrow object (phase « modes »,
+  va 0x341150..) y = `T_5c6c10[$5C]` (`$FFF0` for 4-7), plate palettes `T_5c6c20[$5C x 4 + i]` (4-7: all off); one plate
+  object a mode (`$3D` = row, shifted 4 px when `$5C` = row), animation `$1A` + row = 2 script entries (the two phases of
+  the flickering frame), frames of 8 entries, the last = the name (4-tile block, bank 545 `$131C` + 4 x row).
+- `etape3/modes_shadaloo.py`, `MODES_SHADALOO=1` (default 0): E: the `BEQ` after `BTST #7,$11A(A6)` -> `NOP` (left /
+  right toggle without Start; Start is ignored, so Start + left / right still toggles; same table, so up / down stay
+  locked and SAIKYO keeps its SF2' restriction); Y / P: rows 4-7 of the two tables (data, only readers) = those of the
+  plate of the same colour; Q: in the plate object, `MOVE.B $5C(A0),D0 ; CMP.B $3D(A6),D0` -> `JSR md_plaque ; NOP`
+  (per frame, mode screen only, 7 instructions on Hyper's path): row of the cursor for the 4 px shift, and the plate of
+  the hidden mode swaps its script pointer (`$1C` / `$1E`) phase for phase to OUR script (same flags, copies of its two
+  frames with the hidden name), back otherwise; F: arrow, mode phase: `ADDI.B #$18,D0 ; BRA` -> `JMP md_fleche ; NOP`:
+  our script, one frame of 8 entries a player (small arrow on each side of the chosen plate, same palette and palette
+  animation), layer byte `$8` = 0 (Hyper: 2, under the plates: the arrows overlap the frame by 4 px). Talons at
+  `$364200` (916 o, `re/allocations.tsv`). Names composed at build time from Hyper's own plate letters (bank 545 read
+  from the ISO) and the drawn letters: only their non-empty tiles (STALKER 4, SF III 3, SF II' 3, MVSC 4; a 3-tile name
+  is a 3-tile block one tile to the right, own copy of the frame positions; SF III one pixel right of centre for that);
+  with the small arrow: exactly the 16 reserved codes `$6FF0-$6FFF` (tiles `$509E0-$509EF`) through ONE call,
+  `fleches_menus.pose_menus` (also used by SPRITE_VERSION: same bytes as before without MODES_SHADALOO).
+- Proofs: witnesses at the byte (`vars_ro9a45` with the new code = `ro9a45_fige`; `vars_ro9a45_sprite` = `ro9a45s2_fige`
+  including `menus_hsfa.bin` and `f545.bin`); same hidden mode launched: `ro9a45_fige` Start + right (and back) against
+  the candidate right (and left) at the same frames, 4 modes x 2: RAM `$FF8000-$FFFFFF` at the first combat frame
+  identical but one stale byte of the draw queue (`$FFF0E4`), combat captures identical; captures 4 modes x (hidden,
+  normal) x (J1 Arcade, J2 VERSUS); codes `$6FF0-$6FFF` never emitted by the original game (objects retired by the
+  bench conversion, `retstat.lua`, VERSUS 60 000 + Arcade 40 000 frames: 0; positive witness: 457); per-frame object
+  lists (`BANC_LISTE_LOG`) against the base: VERSUS 55 879 lists, 600 different, all on the mode screen (20 x 30
+  frames); Arcade 35 786, 90 different, all on the mode screen: no timing drift from the per-frame plate talon; bench
+  `md1_contre_45` against `ro9a45_fige`: EXPECTED DIFFERENCES ONLY (expected file
+  `work/menus_hyper/plaques/attendus/ro9a45_modes_contre_ro9a45.tsv`): VERSUS 90/90, training, Arcade, continue, game
+  over, 2nd player identical; 85 endings: journals, durations, 9 547 / 9 547 captures identical, only the sentinels of
+  the mode screen's arrow object change in 33 endings (its layer byte `$8`: 0 instead of 2); 40 stages identical (stage
+  36 truncated by a full disk during the bench, replayed alone `md1_decors36`: identical).
+- Frozen: `ro9a45m_fige` (candidate; = the bench build at the byte, = a rebuild from the rebased tree), `ro9a45ms_fige`
+  (trial with `SPRITE_VERSION=1`, zip `work/menus_hyper/plaques/livraison/sfa3hahsfa.zip`). Answers of the user (22/11): SF III one pixel
+  right of centre accepted; Start ignored accepted; arrows hidden on SAIKYO for the characters without SF II', and shown
+  only with the plates in place (below). Not played: with the MAX characters (L3), with PORT_COULEUR=2.
+- Independent review of 9cea661 (`work/menus_hyper/plaques/RELECTURE.md`): no blocker; A1 witnesses rebuilt and proved
+  by `md5sum -c` (`vars_ro9a45` = `ro9a45_fige`, `vars_ro9a45_sprite` = `ro9a45s2_fige`, 9cea661 rebuilt =
+  `ro9a45m_fige`; only PROVENANCE / env.sh paths differ); A2 expected file narrowed to the measured sentinel frames, fin by
+  fin (33 lines); A3 guard « talons above the last translated instruction »; A5 note (MAX must not rewrite f545 after
+  `pose_menus`).
+- Visibility of the small arrows (commit after 9cea661): probed: the arrow object (J1 `$FFBB80`, J2 `$FFBB00`) and the
+  plates' parent panel (J1 `$FFB780`, J2 `$FFB700`; plates `$FFCE00..`, `$36` = panel) have the same phases (`$7`: 0 init,
+  2 slide in, 4 at rest, 6 slide out, 8 wait); the panel stops 3-4 frames after the arrow (Arcade J1 582 / 586; VERSUS
+  550 / 553-554: it brakes at the end), both leave phase 4 on the same frame; no pointer from the arrow (or the player) to
+  the panel (whole RAM searched). Site V: at the start of the arrow's per-frame routine (va 0x34139C, phases 2 / 4 / 6,
+  also reached from a variant of the object), `BSR.W anim ; MOVEQ #0,D0` -> `JMP md_vis`: Hyper's routine, then y =
+  `$FFF0` (Hyper's own « no arrow ») unless the arrow has been in phase 4 for 8 frames (a DELAY with margin; the slide
+  tables are asserted at build time) and, on SAIKYO, the character has SF II' (Hyper's own cursor test: `$103 >= $24`
+  signed, or table byte `^1` = 0); counter: arrow byte `$7F`, 0 outside phase 4. Cost on the produced words
+  (`outils/cycles_talon.py`), per arrow and frame, mode screen only: Hyper 114, shown 250 (+136), SAIKYO 344 / 320
+  (+230 / +206), waiting 218 (+104), slides 186 (+72). Talons 1 044 bytes, block `$364200-$3647FF`.
+- Proofs: prototype = build at the byte; captures J1 Arcade / J2 VERSUS (nothing from the start of the slide to 8 frames
+  after the arrow's arrival, hidden on the validation frame, plates still in place; the next screen untouched),
+  SAIKYO (character 02 without SF II': no arrows on SAIKYO, arrows on MAZI; character 00 unchanged); targeted bench
+  `md2_cible` against `ro9a45_fige`: expected differences only (VERSUS, training, Arcade, continue, game over, 2nd player
+  identical; 7 endings: the same 5 sentinels as before); RAM at the first combat (8 cases): as before (one stale byte of
+  the draw queue in 5 cases), combat captures identical.
+- Frozen: `ro9a45mv_fige` (candidate), `ro9a45mvs_fige` (with `SPRITE_VERSION=1`, trial zip
+  `work/menus_hyper/plaques/livraison/sfa3hahsfa.zip`).
+- Review (independent, 22/11, `work/menus_hyper/plaques/RELECTURE.md`): no blocker; delta (arrows only with the plates in place,
+  hidden on SAIKYO without SF II', user's answers of 22/11) re-reviewed; full bench `md3_complet` expected only; slide tables read
+  from the code (no image address: the stage E2 data base moves to $C2000).
+
+### 254. Emplacement 5 « banque HSFA » : patch 0036 du cœur, banc, essai (22/11, lot 6 de la carte d'occupation)
+
+Décision du porteur du 22/11 (D2) : un emplacement d'objets réservé aux ajouts HSFA, jamais le HUD.
+
+- **Cœur** : patch `0036-HSFA-emplacement-5-banque-HSFA-commun_hsfa.patch` (7 lignes ajoutées, aucune modifiée, dans `cps_hsfa.cpp` :
+  `HsfaParseConfig`, `HsfaEmplacements`, `HsfaExit`) : clé `commun_hsfa=<N>` → `e[5] = HsfaBanque(N)`. Sans la clé, rien ne
+  change ; aucune variable d'état ; 16:9 : pas de marquage HUD. S'applique juste après 0033 (0034 / 0035 réservés).
+- **Construction** : déclaration `banques_hx/emplacement5.txt` (`commun_hsfa=4000`) + `banques_hx/f4000.bin`
+  (`greffe/etape3/emplacement5.py`) ; `paquet_fbneo.emplacement5()` (les deux copies) ajoute la clé et la table ; sans
+  la déclaration, `hsfa_tab.bin` identique à l'octet (contrôlé sur ro9a46ps : b7f17e6c).
+- **Banc** : seule `banc_sprites.lua` sert les emplacements (le fork `cps2f` ne change pas) : `e[5]` depuis
+  `BANC_COMMUN_HSFA` ou la déclaration de la construction (copie `work/emplacement5/mame_lua/banc_sprites.lua`, md5
+  5b0d97cd, à installer à un moment calme : son md5 entre dans la clé de cache du banc unique).
+- **Preuves** (`work/emplacement5`) : (a) 6 archives (kDrive du 22/11 + `sfa3hamhsfa`) × 4:3 / 16:9 (+ sfa3 `stage`) :
+  images, son, états identiques au cœur 0033 ; états A / R1 / D sur sfa3, hyper, greffe, ham : mêmes segments sans défaut.
+  Lua neuve sans déclaration : listes converties image par image, captures et journaux identiques à l'actuelle
+  (Arcade 7 000 images, ro9a45 et f47). (b) Essai : la petite flèche de la liste des versions (ro9a46ps) passée en
+  emplacement 5 (`MOVE.W #$A000,$1A(A6)` à l'entrée de la phase, f545 sans `$6FF0/$6FF1`, f4000) : au cœur 0036,
+  1 600 / 1 600 images identiques à ro9a46ps (emplacement 0), 4:3, 16:9 raw et 16:9 stage ; au banc, listes converties et captures
+  identiques ; A / R1 / D sans défaut avec un état pris dans la phase. (c) Cœur sans 0036 (0033 et publié 12/11b) :
+  flèche absente (18 images en 4:3, 31 en 16:9), rien d'autre, pas de plantage, A / R1 / D sans défaut.
+- Constat : `$1A` d'un objet = emplacement des frames de types `$00-$06` ; le jeu le remet à 0 en fin de phase.
+- Independent review (22/11, `work/emplacement5/RELECTURE.md`): no blocker; A2 (standalone chain) and A3 (never the HUD) done;
+  the bench Lua (slot 5) will be installed together with the fork of patch 0037 (one campaign of references).
+
+### 255. 22/11: Hyper + Arcade switched to ro9a49 (portraits V2 + version sprite + hidden SHADALOO modes)
+
+- Decision (user, 21/11: ONE switch for the V2 portraits and the version sprite; 22/11: SHADALOO plates added, trial zips
+  played: « V2 colours and plates work well »). Stages E2 (`vars_ro9a45_decors*.txt`) stay OUT (trial only).
+- Recipe `ro9a41/greffe/vars_ro9a49.txt` = `vars_ro9a48_portraits.txt` + `SPRITE_VERSION=1 MODES_SHADALOO=1` (+ four default-1 sub-switches written explicitly, below; §252, §248,
+  §253); `hsfa_build.py`: `HA_RECETTE = "vars_ro9a49.txt"` (build folder `ro9a49_fige`); `HA_RECETTE_MAX_BASE` /
+  `HA_RECETTE_MAX` unchanged (ro9a45: `hyperarcademax` does not read `HA_RECETTE`). No graft code changed.
+- Sub-switches: `PORT_COULEUR_INTRO / _BANDEAU_GI / _SELECTION` explicit (from ro9a48); `SPRITE_VERSION_LISTE / _APPUI /
+  _FLECHE` and `PORT_COULEUR_VICT` are 1 BY DEFAULT in the code (older than the « new switch = 0 » rule), as in the trial
+  builds `ro9a48bs_fige` / `ro9a45mvs_fige`: the recipe writes them EXPLICITLY at 1 (same value, same bytes: proved by a
+  rebuild = `ro9a49_fige`, `md5sum -c`); `PORT_COULEUR_SEL_VERSION` stays 0.
+  Dependency assertions passed (sub-switches of `PORT_COULEUR` require `PORT_COULEUR=2`; 0 / 1 values checked).
+- Program `sz3ud.03c` `07f17b40…`, `sz3ud.04c` `ec94ad2e…`, `sz3.09c` `eb7d6e74…` (other program ROMs = ro9a45); also
+  `b9/ext_61a000.bin` (V2 palettes), `banques_hx/f545.bin` (codes `$6FF0-$6FFF`), `decors_gfx/menus_hsfa.bin`.
+- Union (`work/consolide/outils/union_lots.py`, base `ro9a45_fige`): the bytes are EXACTLY the union of `ro9a48bs_fige`
+  (portraits + sprite) and `ro9a45mvs_fige` (modes + sprite): program 79 041 bytes (78 248 + 1 060, 267 shared =
+  SPRITE_VERSION), `ext_61a000.bin` 67 584 (portraits only), `f545.bin` 3 616 (3 560 shared = the extension
+  `$6C78-$6FF1` by SPRITE_VERSION), `menus_hsfa.bin` 2 048 (256 shared = small arrow); 0 conflict, nothing outside.
+- Full single bench `ro9a49_complet` against `ro9a45_fige` (twin `TIRAGE_CPU=0` against `ro9a45_jumelle_fige`; expected
+  file = the three lots' files concatenated + one combination line for ending 05_Z): EXPECTED DIFFERENCES ONLY: training, Arcade, 40 stages identical; VERSUS: journal identical, 26 / 90 captures = the V2 VS screens; continue, game over, 2nd player: 2 captures of the character select (V2 portrait, sprite kept); 85 endings: journals, durations and 9 547 / 9 547 captures identical, only the sentinels of the select and mode screens change: per routine exactly the counts of the three lots' benches (sprite `sv1_contre_45`: 086132 144, 012a76 / 012bf4 40, 085c18 36; modes `md3_complet`: 087728 330; portraits `t1_contre_45`: 05_Z), and ending by ending the differing frames are the union of the three benches' frames (85 / 85; `work/bascule_ro9a49/outils/classe_sent.py`).
+- Frozen: `ro9a49_fige` (= the bench build) and `ro9a49_jumelle_fige`.
+- End-to-end check of the builder (5 games from the ISO + the US PSP ISO, empty output, `git archive`): before (origin/main)
+  and after the switch: Hyper + Arcade zip: 6 members change, all expected (`sz3ud.03c`, `sz3ud.04c`, `sz3.09c`,
+  `hsfa_gfx.bin` = menu tiles, `hsfa_tab.bin` = f545 table, `hsfa_trous.bin` = V2 palettes) + `hsfa_info.txt`; its 8
+  program ROMs = `ro9a49_fige`; the builder's delta (its ro9a45 -> its ro9a49 graft folder) is exactly the workshop's
+  delta (`ro9a45_fige` -> `ro9a49_fige`), menu tiles and f545 included; SFA3, Upper, Hyper and Upper MAX zips byte-identical
+  to before; two builds in a row: the 5 zips byte-identical (`compare_zips.py --strict`); after the rebase on the slot-5
+  commits (§254, packer changed) a third build of the final tree (explicit recipe): the same 5 zips byte for byte. Duration 16-20 min on a loaded
+  machine (graft 3-4.5 min).
+  Builder zip against a workshop zip of the frozen copy (`paquet_fbneo.py ro9a`, workshop inputs): 10 members differ,
+  the SAME 10 before the switch (ro9a45: ROMs and bank tables rebuilt from the ISO without `--arcade`, PS2 sound ROMs,
+  replay table from the ISO): environment, not the switch; the before -> after deltas are equal byte for byte in
+  `hsfa_gfx.bin` (2 024 bytes: the menu tiles at offset `$84F000` = code `$284F000`), `hsfa_trous.bin` and the program
+  ROMs; `hsfa_tab.bin` (tables packed one after the other) changes the same way in both: 3 header words + 3 616 (the f545
+  extension), holes `$6C78-$6FEF`, the 16 entries `$6FF0-$6FFF` (= `ro9a49_fige`), every following table shifted by
+  3 616 bytes and otherwise identical; its absolute bytes differ (the builder's f545 below `$6C78` is its v0.1.12 one,
+  not the workshop's).
+- MAX (static, nothing changed): within one graft build `max_banques` / `fait_gfx_max.py` (f545 extended at `$7000+`,
+  re-reading the build's own f545) runs in `greffe3.py` BEFORE `mame_test.py`, where `pose_menus` writes `$6FF0-$6FFF`
+  (holes accepted, taken codes refused); nothing rewrites f545 afterwards (`e_greffe_max` copies the tree, the packer only
+  reads it). The A5 risk does not occur in the current order; to be proven by a build the day L3 takes ro9a49 as MAX base
+  (menu talons `$364000-$3647FF` against the MAX zones, `garde_tables`).
+- Independent review (22/11, `work/bascule_ro9a49/RELECTURE.md`): no blocker; recipe = exact union + 4 default-1 sub-switches written
+  explicitly; `hyperarcademax` not rebuilt (it does not read HA_RECETTE; nothing changes there by code).
+
+### 256. 21-22/11: L3 step 4 of the MAX integration (Eagle's own ending in Hyper + Arcade; Eagle's cries)
+Agent `l3max` (sfa3ha). Status `work/l3_max_greffe/ETAT.md` (blocks of 21/11 15 h 08 and 22/11). Branch `l3-pas4` of the agent's
+clone (6606e65), rebased on e4174f4 (E2 milestone A §251, portraits V2 §249 / §252, slot 5 §254, Hyper + Arcade on ro9a49 §255; the MAX base stays vars_ro9a45); nothing published. All new switches default to 0:
+with them at 0 the in-service recipes give their frozen bytes (witness t58 = ro9a45_fige 34 / 35; MAX recipe v58 = v49 = v47,
+189 / 189). `MAX_ARCADE` and the step-4 switches stay out of every recipe (D5, review of 21/11 F2-F9).
+- **Rebase**: `tools/integration-max` changed (special intros, 0x74C770): MAX cache regenerated and every construction rebuilt;
+  the greffe does not use the intros: base, MAX recipe and step-4 candidate identical to their pre-rebase builds (journals only).
+- **Own ending (MAX_FINS, 21/11)**: script, actors, palette list, texts (T4 $7F4000, CONV twin at Upper 0x15C864), class-$48
+  ending decors (copy of 0x960180, now at a FIXED place $4D7000, PS2 $FDF000, the last 4 KB of the data window, in the zero padding
+  the block gets anyway up to the stage window, whatever the recipe: the end of the data block, hence the CONV ranges and
+  tree, do not move; it must stay below the CONV ranges ($5AF140): the redirected LEA holds an untagged 68K address whose
+  step pointers leave CONV by the "< lo" exit, as the original's), own ending-animation file in T4 $7B0000. 22/11: the bank of that file is now the MODEL's
+  ending-file table followed by the decor tiles, as in Upper MAX (FD frame codes carry "+ N of the model"); with the decor table
+  alone the FD illustrations and the model frames drew other tiles.
+- **Eagle's colours in his ending (MAX_FINS_PAL, user's decision of 21/11, way (b))**: Upper MAX copies the player's palette
+  into OBJ 30 with a JSR at the end of the actor generator, a path common to the natives. Here the "own palette" actor records
+  (flag +4 bit 0) get a MAX-only start sub-type of class $4B ($58-$5F, one per native sub-type flagged in the 4 MAX endings;
+  T_de9700 88 -> 96 entries, 8 lot-G trampolines after the others: the MAX base changes, so the switch is also set on the
+  base and the preparation) and palette 30 in the record; at its first pass in the class-$4B switch the stub runs
+  PALB (MAX_PALPROPRE's gesture, actor in A4 = A6, but the source palette recomputed as Hyper's body-palette routine does,
+  T_6452E0[$103] + $129 x 160 where L2 poses MAXPAL_xx: during the ending Hyper's generic routine rewrites the player's
+  $14C, measured), restores the native sub-type (bit 7 kept) and jumps back to the switch. No cycle on a native actor. Proof: Eagle's colours (button 1 and 4) against Upper MAX's E5 captures (ETAT).
+- **Final pose of the credits (MAXPOSE_xx)**: the rank-$26 frame is drawn in the last scene (all 38 codes used, measured), head
+  and tie right with code offset 0; written at rank = id of lists $E / $F in the FINS_IMAGES copy read by the ending
+  module; the FD frame is copied into the data block with slot-1 codes pointing to fixed plan2 places ($FD80-$FFEF for the 5
+  ranks of the 4 MAX), set by fait_gfx_max to the tiles of the ending-decor table (Upper MAX forces slot 4 with a stub on
+  the common class-$4E path: not allowed here).
+- **Eagle's cries (MAX_CRIS_VERSION)**: when hit, Eagle cried with Ryu's voice ($0301 / $0302) in the graft, Eagle's in Upper
+  MAX ($05DA / $05DB). Cause: the ro9 module with voice redirection (SON-HYPER-ROM §13) reads the cries by VERSION
+  (T_CRIS_V[$102], T_V2_V[$102] at $E70000 / $E70100); a MAX character has $102 = its id and version $26 holds Ryu's base.
+  Fixed in a copy of the sound block written in the build (the original, shared with sfa3hahsfa, does not change).
+  The low voice heard after quarter-circle-back + HP / HK was not reproduced (to be watched on the next versions): 68K commands, Z80 / QSound triggers and the
+  MAX sound ROM entries are the same as Upper MAX's, on the 14/11 zip itself. The missing super cry is common with Upper MAX:
+  the long cry 02A8 is cut two frames later by 02FD on the same QSound voice and priority (sent to the MAX session).
+- **Not done**: the final credits pose of the last scene (train) shows only the head and tie (all 38 tiles are drawn, 447 tile-frames each: no truncation; the rest of the picture is wrong, cause open); Eagle's
+  K.O. / guard-break cries not played on the bench.
+- **Eagle picked by player 2**: possible in the game (grid cell (2,0) = $26 with MAX, no wall); only the bench Lua copies of
+  Hyper's grid keep $A6 (wall for P2).
+- **Proofs (candidate f57 = f58 = f59 = f60, valid at 6606e65; the in-service recipe vars_ro9a49 gives ro9a49_fige at this HEAD, frozen `ro9a45_l3p4_f57_fige`)**: single bench against ro9a45_fige: VERSUS 90/90,
+  training, arcade, continue, game over, P2 identical; 85 / 85 endings, 9 547 / 9 547 captures, sentinels only (expected:
+  code moved by the MAX base); 40 stages identical (twin j57, 160 / 160 captures). CONV tree identical (21 leaves, same ranges);
+  the only cases changing path are those of steps 2-3 and the [$26] rows of Eagle's ending tables. Eagle's ending: 111 / 287
+  captures pixel-identical to Upper MAX's E5 (57 before). Test zip `sfa3hamhsfa.zip` md5 ec59a8c4 (core with patch 0033).
+- Independent review (22/11, `work/l3_max_greffe/RELECTURE_22_11.md`): versable OUT of recipe; before any recipe with MAX_FINS=1:
+  R0 (language 0: the twin of T_614E10 replays the path of cells 1-3), A1 (PALB by $103), A2, A3 (plan2 on the full bench, per base), A6
+  (merge with the stages' branch). A4 (ro9a49 witness), A5, A7, A8 done.
+
+### 257. 22-23/11: Hyper + Arcade, stages E2 milestone B (Bison's SFA2 stage, planes only), core patch 0037, super-finish rays, RESULT (out of recipe)
+Agents `decors_e2` (sfa3ha). Status `work/decors_e2/ETAT.md`; lot `work/decors_e2/a_verser_b/A/` (17 commits on e4174f4, cherry-picked
+without conflict onto the main that already had L3 step 4 §256).
+- User decisions (ATTENTES, blocks « Décors E2 » and « E2, bases de plans », 21-22/11): milestone B with the planes only (no stage
+  objects); the core complement for the plane bases of an imported stage is GRANTED (the 1-2 garbled frames at round transitions were
+  annoying); the super-finish background shows the game's normal rays; the RESULT screen gets a small out-of-combat stub.
+- Contents (all switches default 0, test recipe `vars_ro9a45_decors64.txt` only, out of service): `DECORS_OBJ` (unified stage objects
+  table, empty list for an imported stage), `DECORS_D4` (the D4 rule reaches the activated stages: VERSUS, J2 = Bison or Cammy in
+  ZERO 2 / ALPHA -> stage $64), `greffe.json` key `bases_import` written by `paquet_fbneo.py` (the packer STOPS when it cannot be
+  written), alias values $6400/$4440/$44A0 of `PLANS_DECOR_U` written only by the combat groups (so the core rule never touches the
+  map, VS, face-off, CONTINUE / GAME OVER after a defeat: the false positives found by the review are gone, 0 cycle),
+  `DECORS_RAYONS` (Hyper's = Upper's ray tiles, checked equal at build time; SFA2 copies in $2FF0000-$2FFFFFF because scroll3 codes are
+  14 bits from base $2A7; BIB3 copies in T3), `DECORS_RESULT` (stub on the entry of Hyper's scene E: on an imported stage scroll1 = $4400
+  and layer order $1B0E; +46 / +80 cycles per RESULT frame, nothing in combat).
+- Core patch **0037** (`patches/fbneo/0037-…`, README line 38, standalone chain after 0036; MAME fork diff in `patches/mame-fork/`):
+  key `bases_import`; when the imported-stage flag is set and the game writes the alias Upper-stage bases, the core uses the family
+  bases. Without the key: identical (6 zips, 4:3 and 16:9, images and states, also on top of 0036). Unpatched core reading a zip with the
+  key: unchanged (garbled transitions stay). User test on Android (22/11): transitions fixed.
+- Proofs: in-service recipes byte-identical on the merged main (ro9a49 = ro9a49_fige, MAX recipe = e4174f4, L3 recipe f57 =
+  ro9a45_l3p4_f57_fige, decors64 = Bz8); bench Bz8 against ro9a45_fige IDENTICAL (versus, 40 stages, continue, game over); FBNeo
+  captures for transitions, rays and RESULT. Bench 3 replays the references with the fork 0037 (23/11, single campaign).
+- Independent reviews (`work/decors_e2/RELECTURE.md`, sections « Jalon B + 0037 + rayons » and « Delta ea28d06 »): candidate blocker
+  (false positives of the 0037 rule on Upper screens) confirmed then fixed by the alias values; R1-R7 and E1-E5 done.
+- Known / open: MAX + stages + MAX_FINS does not build yet (the MAX preparation must be rebuilt on the stages base: guard « carte
+  différente de la base MAX »; A6 of the L3 review); never played: last fight on $64 then the ending, D4 in Arcade, challenger;
+  other scroll3 effect zones keep SFA2 pages; the preexisting brown RESULT on 11 Upper stages (layer order $2D00) is fixed by
+  `RESULT_COUCHES` in the next lot (recipe candidate ro9a50, user decision 22/11).
+
+### 258. 23/11: Hyper + Arcade, RESULT_COUCHES: the VERSUS RESULT screen as on the PS2 (candidate recipe vars_ro9a50)
+Agent `decors_e2` (sfa3ha). Status `work/decors_e2/ETAT.md` (23/11); lot `work/decors_e2/a_verser_b/B/`.
+- User decision (22/11, ATTENTES « Écran RESULT du VERSUS »): fix the preexisting brown RESULT of Hyper + Arcade.
+- Cause (found by the new PS2 oracle, `work/oracle_ps2/`, after a first fix of the symptom): Hyper's scene E blanks scroll2 / scroll3
+  with Hyper's codes but keeps the plane BASES of the Upper stage, so the « blank » codes show Upper tiles (brown pattern) that can
+  hide the table. Hyper alone has the same layer order ($32 = $2D0E) and a black background.
+- Fix: `RESULT_COUCHES=1` (default 0, independent of DECORS_*): stub on the entry of scene E (same as DECORS_RESULT, which it replaces
+  when both are set): on an Upper or imported stage ($FE10 != 0) it writes Hyper's plane bases $300/$340/$3A0, then jumps to the scene;
+  $32 untouched. +46 / +104 cycles per RESULT frame only. One shape changes in the image (the scene table entry becomes a jump):
+  the following code moves by 6 bytes. Candidate recipe `vars_ro9a50.txt` = `vars_ro9a49.txt` + RESULT_COUCHES=1.
+- Proofs: PS2 oracle « result » CONFORME 100 % (ro9a49: 0 %); the 40 Upper stages get the black background and the table (the 16
+  thought right had a stage background too); `vars_ro9a49` on this code = ro9a49_fige; full bench r50b against ro9a49_fige:
+  expected differences only (85 endings: captures identical, sentinels identical once the +6 shift is removed, `cmp_sent.py`;
+  cadence journal differs only at the RESULT screen, by the 3 bases); FBNeo stages $00 $02 $0E $2A black; frozen ro9a50b_fige + twin.
+- Independent reviews (`work/decors_e2/RELECTURE_B.md`, versions 092e48c and e0c8f4e): no blocker. To do: expected files quoting code
+  addresses are off by 6 after the switch (recompute against ro9a50b); `cmp_sent.py` / `cmp_cadence.py` to become bench verdict steps;
+  the MAX variant keeps the brown RESULT (on ro9a45) until its base moves; a full bench of the stages recipe with RESULT_COUCHES.
+
+### 259. 23/11: Hyper + Arcade switched to ro9a50 (RESULT_COUCHES: the VERSUS RESULT as on the PS2)
+
+- Decision (user, 23/11): switch Hyper + Arcade to `vars_ro9a50.txt` = `vars_ro9a49.txt` + `RESULT_COUCHES=1` (§258: on
+  an Upper or imported stage, the RESULT scene gets Hyper's plane bases: black background and table on the 40 Upper stages;
+  PS2 oracle conforming). `hsfa_build.py`: `HA_RECETTE = "vars_ro9a50.txt"`; no graft code or recipe changed here.
+- Names: the builder's own build folder derives from the recipe (`ro9a50_fige`, also in `hsfa_info.txt`); the workshop's
+  frozen reference is `ro9a50b_fige` (+ `ro9a50b_jumelle_fige`): its first copy `ro9a50_fige` is obsolete (stub on `$32`).
+- Program `sz3ud.03c` `7ed24720…`, `sz3ud.04c` `c5d685ac…`, `sz3.09c` `cedb8e2d…`; `sz3.06c` and `sz3.10b` change too (code
+  after the stub moves by 6 bytes); `sz3.05c`, `sz3.07c`, `sz3.08c` = ro9a49.
+- Witness: `vars_ro9a50.txt` on the switch tree = `ro9a50b_fige` byte for byte (`md5sum -c`: PROVENANCE / env.sh only).
+- End-to-end check of the builder (5 games from the ISO + the US PSP ISO, empty output, `git archive`), before (main) and
+  after: Hyper + Arcade zip: 7 members change, all expected (`sz3ud.03c`, `sz3ud.04c`,
+  `sz3.06c`, `sz3.09c`, `sz3.10b`, `hsfa_ext.bin` + `hsfa_trous.bin` = the `ext_` blocks whose relocated code pointers
+  follow the 6-byte shift) + `hsfa_info.txt`; its 8 program ROMs = `ro9a50b_fige`; the builder's delta (its ro9a49 -> its
+  ro9a50 graft folder: program, `ext_410000` / `ext_c70000` / `ext_d0c000`, module) is exactly the workshop's
+  (`ro9a49_fige` -> `ro9a50b_fige`); SFA3, Upper, Hyper and Upper MAX zips byte-identical to before (and main's zips =
+  those of the ro9a49 switch check of 22/11: §256-§258 are off by default); two builds in a row: the 5 zips
+  byte-identical (`compare_zips.py --strict`). Duration ≈ 14 min each.
+- MAX: `HA_RECETTE_MAX_BASE` / `HA_RECETTE_MAX` stay on ro9a45: `sfa3hamhsfa` keeps the brown RESULT for now (§258).
+
+### 260. 23/11: Hyper + Arcade, stages E3: the objects of the imported stage $64 (out of recipe); fix of DECORS_D4
+Agent `decors_e2` (E3, sfa3ha). Status `work/decors_e2/ETAT.md` (block « ÉTAT COURANT E3 »); lot `work/decors_e2/a_verser_e3/`.
+- `DECORS_OBJETS=1` (default 0, needs DECORS_OBJ), data only: ANIO table T_971E70 unified in T3 (byte copy of Upper's closed block +
+  ANIU / ANIM of the two lots; only the constants of the 2 ANIO readers change, same instruction); an imported object is a class-00
+  Upper object (same code, same cycles); its `$1A` becomes $A000 (slot 5, core patch 0036, table f4000); palettes of the lot (PLOB,
+  ranks $0F-$14). f545 is no longer extended. Bison's SFA2 stage now shows its turbine, railing and two soldiers (A43).
+- Stage converter v4 (`work/decors_e2/convertisseur_v4/`, out of the repository for now): the E0 prototype wrote a format the engine
+  does not read (steps [duration, flags], frame longs not realigned, layer byte +6 out of a 2-entry table: object destroyed at its first
+  frame); lots `e0/donnees_v4c` differ from v3 only in OBJU / ANIU / ANIM. Objects driven by their own SFA2 handler: table produced by
+  `tools/decors/sfa2-iso/releve_classes.py` from an ARCADE chrono run under MAME (user decision 23/11: numbers only; never run by the
+  builder), output `tools/decors/integration/classes_mesurees.tsv`. Left out: three camera-anchored B03 objects (sun flares).
+- Fix of DECORS_D4 (§257, separate commit): the Arcade match-entry stub cost one BRA.B (+10 cycles) at every match entry on an Upper
+  stage, which shifted the final fight of ending 08_Z2 by one frame; the Upper-stage path is now word for word the one without D4.
+- Proofs: in-service recipes byte-identical (ro9a50 = ro9a50b_fige; MAX); 85 endings 9 547 / 9 547 captures (ff2 against ro9a50b, d64f
+  against ro9a45), versus and arcade identical; FBNeo (consolidated core) objects, soldiers, RESULT.
+- Independent review (`work/decors_e2/RELECTURE_E3.md`): code versable, 0 blocker; BLOCKERS before $64 goes into a published recipe:
+  P1 the recipe must build from the ISO (converter v4 into the builder, and its own review), P2 behaviour on a core without 0036 / 0037,
+  P3 no bench part reaches $64 (final fight on $64 then the ending), P4 the CMPI.W #$64 + BEQ test adds ≈ 24 cycles at match entry on a
+  fallback stage (a match-entry cost already shifted an ending). To do: F1-F5 (ANIO closure proof, BNE.B form before a 2nd stage, …).
+
+### 261. 24/11: core patch 0038 (game's 68000 clock, zip key cpu_68k, CPU clock « Auto »), standalone W07, recipe switch CPU_68K
+Agent `prepub_coeurs` (hsfa). Status `work/prepub_coeurs/ETAT.md`.
+- User decision (ATTENTES, 23/11): Hyper + Arcade runs with the 68000 at 140 % by default « for now » (the port renders 2 object lists
+  per 3 frames in combat at 100 %: ≈ 90 game turns lost per round, effects alternating every turn shown at random; at 140 % one list per
+  frame and exact timing); the user's option keeps control; a complete optimisation phase comes at the end of the project.
+- 0038: the libretro option is RENAMED `fbneo-hsfa-cpu-clock` with « Auto » as default (RetroArch writes every option into the .opt, so
+  the old key could never be Auto for an existing player); Auto = the zip key `cpu_68k` if present, else 100 %; an explicit value
+  REPLACES the key (no multiplication); 68000 of CPS-2 only (not the QSound Z80); key reset on exit. Standalone Windows W07:
+  `hsfa_cpu_auto` per game, migration (`cpu 0x0100` without the line = Auto), netplay forced to Auto; 0033 and 0038 added to its chain.
+  Recipe switch `CPU_68K=<percent>` (greffe_ha.py -> greffe.json -> paquet_fbneo.py); without it nothing is written.
+- Proofs: without the key, 7 zips × 4:3 / 16:9 identical (images, sound, states) between 0037 and 0038; Auto + key = option at 140 %
+  (same journal and object lists; timed round 4 471 frames); explicit 100 / 200 % win; 54 / 54 state tests in Auto; unpatched core ignores
+  the key. Independent review (`work/prepub_coeurs/RELECTURE_0038.md`): no blocker; before release: compile the standalone and test the
+  ini migrations (A1), bench at 140 % before a recipe sets CPU_68K (A2), release notes: the old CPU clock setting is ignored (A4).
+
+### 262. 28/11: v0.1.13 switch of Hyper + Arcade to ro9a51 (imported stage $64, CPU_68K=140); builder P1; DECORS_CONT_MARQUE; bench 3 at the game's clock
+Agents `prepub_constructeur` (P1), `prepub_decors2`, `integration_v0113`, `banc_v0113` (sfa3ha / hsfa). Status in their `work/*/ETAT.md`.
+- User decisions (ATTENTES, 28/11): v0.1.13 publishes Hyper + Arcade only (not its MAX variant, which comes consolidated later);
+  Upper's CONTINUE / GAME OVER after a challenge with no winner on an imported stage fixed at +8 cycles per frame of those two scenes
+  on an Upper stage (option B).
+- Builder P1 (closes blocker P1 of §260): step `decors` builds the imported-stage lots from the ISO (extractors + converter v4 in
+  `tools/decors/integration/`, a few seconds; four tables of arcade-measured numbers, never a byte of the arcade); lots = v4c byte for
+  byte; CI green on the five systems (test_lots run by the Windows executable).
+- prepub_decors2 (review of the E3 delta, points 1-6 and B1): `garde_t_d4a` checks the emitted stubs never read the CPU's stage table
+  (Python only, no byte changed); rematch after a CONTINUE measured (never $64); `DECORS_CONT_MARQUE` (as DECORS_VICT_MARQUE: BMI on bit 7
+  of $FE10 to an out-of-line family block in plans_s6 / plans_s8; Hyper stage word for word, Upper stage +8); bordered case n° 1 now
+  fixed in `docs/methodes/ajouter-un-decor-importe.md`; proof tools in `tools/decors/preuves/` and `tools/bancs/banc_ref_lua/`.
+  Independent review: versable, 0 blocker (R1-R3 after the release; R4 = cost line in the private register).
+- Recipe `vars_ro9a51.txt` = `vars_ro9a50_decors64` + `D4_REPLI=1 DECORS_UPPER=tous DECORS_BUDGET=2000` (code defaults written
+  explicitly) + `DECORS_CONT_MARQUE=1` + `CPU_68K=140`; `HA_RECETTE_MAX = vars_ro9a45_max_140.txt` kept, refused by the builder in
+  v0.1.13. Program ROMs 03c `22a77f3c`, 04c `1ba8ca5f`, 09c `81e07ab4`; without the key the build equals the prepub_decors2 candidate
+  194 / 194, with it only `greffe.json` changes; the zip differs only by its config table (+ cpu_68k=140).
+- End to end from the ISO (6 games, ≈ 23 min, twice): identical zips; SFA3, Upper, Upper MAX (max62, 03c `4b42f291`), Hyper unchanged;
+  key only in the two graft zips; 4-zip model CONFORMING.
+- Bench 3 versed (it was never in the repository) + v0.1.13 additions: a build with `cpu_68k` is played at the game's clock
+  (`HSFA_CLOCK`, `--horloge P`, key suffix `_hP` only when P differs), stage played per match, `oracle_ps2` part at the side's clock;
+  pairing fixed (a suffix on one side only gave an empty « IDENTICAL »); neutrality 371 / 371. ro9a51 at 140 %: 134 parts, 0 KO (85
+  endings, 40 stages); at 100 % against ro9a50b: expected differences only (124); VERSUS 392 frames without a list / 35 250 at 140 %
+  (1 906 at 100 %), mostly in the KO slow-down; VS screens 30 / 30 identical between 140 and 100 %; PS2 oracle: nothing to qualify.
+- Measured, not versed: compiling the C decompilation of Hyper (BrendleFly) for the 68000 brings nothing (the PS2 MIPS is itself a
+  recompilation of the 68000; 70.7 % of the hot combat code is raw MIPS, the real C is 1.3 to 5 times slower); the translation's own
+  overhead in combat is 21 % (long swaps, $400 conversion stubs, stack saves, SR / CCR): the target of the optimisation phase.

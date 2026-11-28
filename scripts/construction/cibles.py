@@ -236,9 +236,9 @@ _p("mister", ("upper", "uppermax", "hyper", "hyperarcade"), "certain",
    "Barrette SDRAM de 128 Mo (besoin mesuré : {sdram} Mo une fois la ROM étendue tassée).",
    "128 MB SDRAM module (measured need: {sdram} MB once the extended ROM is packed).")
 _p("fbneo-autonome", TOUS, "certain", "FinalBurn Neo HSFA autonome (fbneo64.exe ou fbneo64ws.exe, Windows 64 bits) : "
-   "version d'essai construite (patches/fbneo-autonome), pas encore publiée.",
-   "Standalone FinalBurn Neo HSFA (fbneo64.exe or fbneo64ws.exe, 64-bit Windows): test build made "
-   "(patches/fbneo-autonome), not released yet.")
+   "version d'essai (patches/fbneo-autonome), publiée dans les releases depuis la v0.1.9 (fichier « fbneo-standalone-windows-x64-test »).",
+   "Standalone FinalBurn Neo HSFA (fbneo64.exe or fbneo64ws.exe, 64-bit Windows): "
+   "(patches/fbneo-autonome), released as a test build since v0.1.9 (asset \"fbneo-standalone-windows-x64-test\").")
 
 
 def _n(x, k="fr", f="%.1f"):

@@ -189,6 +189,7 @@ donné par les bits 13-15 de Y. `HsfaEmplacements` choisit la table de chaque em
 | 1 | décor | entrée `plan2` |
 | 2, 3 | persos de J1, J2 | id du perso `$FF8503`, `$FF8903` → ligne `perso` de la carte |
 | 4 | fichier graphique de la scène | pointeur d'animation (`ptr_anim=`) → ligne `anim` ; nul → `gfx_intro=` |
+| 5 | banque HSFA : objets **ajoutés** par la construction, jamais le HUD (patch 0036) | `commun_hsfa=` (absente : vide, comme avant) ; [emplacement 5](../methodes/emplacement-5.fr.md) |
 | 6, 7 | joueurs 3, 4 | seulement si `$FF8C01` / `$FF9001` ≠ 0 |
 
 `HsfaEclater` découpe chaque objet en tuiles 16 × 16, traduit chaque code, et range au plus 1 023 tuiles. Une entrée

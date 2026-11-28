@@ -188,6 +188,7 @@ On PS2, an object carries a code **local** to the graphics file loaded into a **
 | 1 | stage | `plan2` entry |
 | 2, 3 | P1, P2 characters | character id `$FF8503`, `$FF8903` → `perso` line of the map |
 | 4 | graphics file of the scene | animation pointer (`ptr_anim=`) → `anim` line; null → `gfx_intro=` |
+| 5 | HSFA bank: objects **added** by the build, never the HUD (patch 0036) | `commun_hsfa=` (absent: empty, as before); [slot 5](../methodes/emplacement-5.md) |
 | 6, 7 | players 3, 4 | only if `$FF8C01` / `$FF9001` ≠ 0 |
 
 `HsfaEclater` cuts each object into 16 × 16 tiles, translates each code, and stores at most 1,023 tiles. An entry

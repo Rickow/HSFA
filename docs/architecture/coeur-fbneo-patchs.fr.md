@@ -262,6 +262,75 @@ sur SFA3, Upper et Hyper, sauf changement voulu ; depuis le patch 15, avec `HSFA
 - **Couper / vérifier** : Off = image identique au pixel. Chaque format est exactement la découpe centrée de l'image
   Off ; géométrie annoncée : 4:3 → 384 × 224 à 1,3333, 3:2 → 432 × 224 à 1,5, 14:9 → 448 × 224 à 1,5556.
 
+## 37. `0036-HSFA-emplacement-5-banque-HSFA-commun_hsfa.patch` — emplacement 5, banque HSFA
+
+- **Problème** : les tuiles ajoutées par la construction (objets des décors importés, flèches des menus, plaques, fonte
+  des options, aperçus de sélection) prenaient des codes « libres » de l'emplacement 0 (banques communes f545 / f351).
+  « Libre » voulait dire « sans entrée dans la table », or le jeu d'origine émet des codes sans entrée (le cœur les
+  retire) : dès que l'entrée est remplie, l'objet apparaît (code `$88EC` d'une fin, 22/11), et les codes émis hors
+  table bougent d'une construction à l'autre (`$A92E` → `$A974`).
+- **Solution** : clé `commun_hsfa=<N>` de la config : l'emplacement 5 (bits 13-15 de Y = 5) prend la table `f<N>`.
+  L'origine n'émet jamais l'emplacement 5 (mesuré le 22/11 sur les parties du banc de la greffe, avec et sans MAX) :
+  65 536 codes locaux séparés de ceux de l'origine par construction. Sans la clé, l'emplacement 5 reste vide (comme
+  avant). Aucune variable d'état.
+- **Règle** : ajouts seulement, **jamais le HUD** ni une frame mêlée à des enregistrements natifs (raison de l'abandon
+  de l'emplacement 5 en L2 des persos MAX). Déclaration par la construction : [emplacement 5](../methodes/emplacement-5.fr.md).
+- **Autres voies** : plages prouvées libres des banques partagées (sans patch, mais valables pour une seule
+  construction) ; banque commune par contexte (généraliser 0015 / 0017 : déplace le risque, ne sépare pas).
+- **Fichiers** : `src/burn/drv/capcom/cps_hsfa.cpp` (`HsfaParseConfig`, `HsfaEmplacements`, `HsfaExit`). Banc : même
+  règle dans `banc_sprites.lua` (`emplacements()`) ; le fork MAME (`cps2f`) ne change pas.
+- **Couper / vérifier** : sans la clé, toutes les archives donnent les mêmes images, son et états qu'avec 0033. Un cœur
+  sans 0036 qui lit une archive avec la clé : objets d'emplacement 5 non dessinés, rien d'autre ne change (vérifié sur
+  les cœurs publiés du 12/11b).
+
+## 38. `0037-HSFA-bases-import-decor-importe.patch` — bases des plans d'un décor importé
+
+- **Problème** : un décor importé (lots SFA1 / SFA2, `DECORS_LISTE`) est dessiné avec les bases de plans de sa famille,
+  posées par la routine d'ordre au début de chaque tic ; mais les talons de plans de la greffe écrivent d'abord les
+  bases d'un décor d'Upper (groupes « combat » de `plans_auto` / `plans_vs`) : là où la routine d'ordre ne passe pas
+  après eux (entrée de manche, K.O., fin de match), l'image montre les tilemaps du décor lues avec les bases d'Upper (1 à
+  3 images fausses).
+- **Solution** : clé `bases_import` de la config (écrite par `paquet_fbneo.py` depuis `greffe.json`, pour une
+  construction avec `DECORS_LISTE` seulement) : tant que l'octet drapeau a un bit du masque, un registre de base de plan
+  égal à la valeur des talons pour ce plan est dessiné avec la base de la famille. Les valeurs des talons sont des
+  alias (`$6400/$4440/$44A0`, mêmes tuiles une fois l'adresse masquée) écrits par les seuls groupes « combat » (et, pour
+  scroll2 / scroll3, par les scènes CONTINUE / GAME OVER qui gardent le décor du combat) : le drapeau reste posé après le
+  match, donc des valeurs partagées avec les écrans d'Upper ($400/$440/$4A0) remplaceraient aussi les plans de la carte,
+  du face-à-face et de l'écran VS (vu le 22/11, corrigé par les alias ; la greffe vérifie que les alias diffèrent de
+  toutes les autres bases qu'elle écrit).
+- **Autres voies** : un test du drapeau par les talons dans les groupes « combat » (8 cycles par tic sur tout décor
+  d'Upper : refusé le 21/11) ; remettre le drapeau à 0 hors combat (cycles hors combat, autres lecteurs du drapeau).
+- **Fichiers** : `src/burn/drv/capcom/cps_hsfa.cpp` (`HsfaParseConfig`, `HsfaUpdateScroll`, `HsfaFrameDone`, `HsfaExit`).
+  Banc : même règle dans le fork MAME, [`patches/mame-fork/bases-import-0037-sur-fork.diff`](../../patches/mame-fork/README.md)
+  (variable `HSFA_BASES_IMPORT`), pas encore installé.
+- **Couper / vérifier** : sans la clé, les 6 archives donnent les mêmes images et états qu'avec 0033 (et 0033 + 0036) ;
+  un cœur sans 0037 qui lit une archive avec la clé : comme sans la clé.
+
+## 39. `0038-HSFA-horloge-68000-par-jeu-CPU-clock-Auto.patch` — horloge du 68000 propre au jeu, CPU clock « Auto »
+
+- **Problème** : à l'horloge nominale (11,8 MHz), Hyper + Arcade ne rend souvent qu'une liste d'objets pour deux tours
+  de jeu en combat (≈ 90 tours perdus par manche au chrono, éclairs du Psycho Shot d'ALPHA / ZERO 2 visibles sur une
+  seule parité) ; à 140 % (et à 200 %), une liste par image et une manche au chrono de 4 471 images ; 115 % est pire
+  (accélération partielle, tours perdus) (`work/psycho_alpha`). Décisions du 23/11 et du 24/11 : Hyper + Arcade et sa variante MAX à 140 % par défaut,
+  l'option CPU clock de l'utilisateur garde la main, jamais multipliée par la valeur du jeu.
+- **Solution** : clé `config` `cpu_68k=<pour cent>` (25-400 ; écrite par `paquet_fbneo.py` depuis `greffe.json`,
+  interrupteur de recette `CPU_68K`), prise par `Cps2Frame` tant que l'option CPU clock du frontal est sur **Auto**
+  (`nHsfaCpuAuto`, Auto quand le frontal ne dit rien) ; toute valeur explicite la remplace. Même arrondi que l'option
+  libretro (140 -> 358/256) : la clé et l'option à la même valeur donnent les mêmes images (journaux et listes identiques,
+  24/11). L'option libretro des cœurs HSFA prend une clé propre `fbneo-hsfa-cpu-clock`, avec `Auto` en tête et par défaut ;
+  le journal donne l'horloge prise (`HSFA : 68000 clock 140% (key cpu_68k, CPU clock Auto)`).
+- **Écartés** : garder la clé `fbneo-cpu-speed-adjust` avec une valeur `Auto` (RetroArch écrit toutes les options dans le
+  `.opt` du cœur, défauts compris : tout utilisateur d'un cœur plus ancien a « 100% » enregistré, qu'on ne distingue pas
+  d'un 100 % choisi, et la clé du jeu ne servirait jamais) ; multiplier l'option par la clé (140 % choisi à la main
+  donnerait 196 %) ; un DIP du jeu (l'option CPU clock de l'utilisateur ne serait plus le seul réglage) ; 115 % (pire).
+- **Fichiers** : `src/burn/drv/capcom/cps_hsfa.cpp` (`HsfaParseConfig`, `HsfaCpuSpeedAdjust`, `HsfaExit`), `cps.h`,
+  `cps_run.cpp` (`Cps2Frame`), `src/burner/libretro/retro_common.cpp` (option, `check_variables`), `hsfa/hsfa_run.c`
+  (`CPUSPEED`). FBNeo autonome Windows : `patches/fbneo-autonome/W07-HSFA-win32-CPU-clock-Auto-horloge-du-jeu.patch` (menu, ligne `hsfa_cpu_auto` du `.ini` du jeu).
+- **Couper / vérifier** : sans la clé, les 6 archives donnent les mêmes images, le même son et les mêmes états que 0037 ;
+  avec la clé, Auto = l'option à la valeur de la clé, 100 % / 200 % choisis = l'option à 100 % / 200 % ; un état pris en
+  Auto se recharge (A / R1 / D) ; un cœur sans 0038 ignore la clé. Qui avait réglé CPU clock à la main doit le refaire
+  (clé neuve).
+
 ## Hors chaîne
 
 - **`fbneo-hsfa-decors.patch`** — décors widescreen injectés dans SFA3. Problème : bandes du 16:9 vides ou fausses.

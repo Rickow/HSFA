@@ -21,6 +21,15 @@ H_CRIS, H_CRIS5 = 0x5C9A90, 0x5C9A40                   # tables d'Hyper (= Upper
 # D5 = (b) de l'utilisateur (12/11) : pendant L2, en ARCADE ($C201(A5) = 0) la case d'Eagle reste un « ? » (seuil $26 au
 # site d'Hyper, talon ; site greffe garde $26) ; =0 : seuil $2A aux deux sites (variante (a), Eagle choisissable en Arcade)
 SEUIL_ARCADE = os.environ.get('MAX_SEUIL_ARCADE', '1') == '1'
+# (L3, pas 2) MAX_ARCADE=1 : Arcade d'Eagle ; les valeurs posées par L2 dans les tables d'HYPER le sont aussi dans les COPIES
+# prolongées par X2 que lit le code greffé d'Upper (pose_copie : face-à-face, écran de victoire…)
+MAX_ARCADE = os.environ.get('MAX_ARCADE', '0') == '1'
+MAX_FINS = os.environ.get('MAX_FINS', '0') == '1'   # (L3, pas 4) fin propre des MAX (greffe3.py MAX_FINS)
+# (L3, pas 4, 22/11, voie (b)) MAX_FINS_PAL=1 : sous-types d'amorce $58 + k de la classe $4B (greffe3 : AMORCES_4B, transmis par
+# MAX_AMORCES_4B) pour les acteurs de fin « perso MAX lui-même » ; effet seulement avec MAX_FINS=1 (amorces())
+MAX_FINS_PAL = os.environ.get('MAX_FINS_PAL', '0') == '1'
+AMORCES_4B = [int(x, 16) for x in os.environ.get('MAX_AMORCES_4B', '').split(',') if x]
+assert not MAX_FINS_PAL or AMORCES_4B, 'MAX_FINS_PAL=1 sans MAX_AMORCES_4B (env.sh de la greffe)'
 RB = 0x1F0000                                        # fichier du module = exec - RB
 JOURNAL = []
 W_ = [None]
@@ -60,7 +69,7 @@ def debut(W, reserve_max):
     """garde d'entrée (après PLAFOND -= RESERVE_MAX)"""
     assert reserve_max == RESERVE, 'MAX=1 : RESERVE_MAX = $%x, attendu $%x (greffe3.py D3)' % (reserve_max, RESERVE)
     zones = os.environ.get('HSFA_ZONES_68K', '')
-    assert '710000-800000' in zones and '810000-900000' in zones, 'MAX=1 exige MAX_ZONES=1 (HSFA_ZONES_68K = %s)' % zones
+    assert '710000-940000' in zones, 'MAX=1 exige MAX_ZONES=1 (HSFA_ZONES_68K = %s ; L3 : zone jointe T4 + T5)' % zones
     assert set(PERSOS) <= {'26'}, 'L2 : seul Eagle ($26) est intégré (MAX_PERSOS=%s)' % ','.join(PERSOS)
     W_[0] = W
     if PERSOS: charge()
@@ -117,6 +126,12 @@ def donnees(buf, data, end, T, W, GRF_BLOB):
         assert avant in ok, 'table %x [$%x] : avant %s (attendu %s) : table inattendue' % (t, i, avant.hex(), ' / '.join(x.hex() for x in ok))
         data[o(a):o(a) + len(b)] = b; return avant
     CTX_D.update(lit=lambda a, n: bytes(data[o(a):o(a) + n]), o=o)
+    # (L3, 21/11, relecture F3) le FAIT (greffe.json « x2_zone » : tables du lot F posées par greffe3) et l'interrupteur doivent
+    # concorder : traducteur relancé sans MAX_ARCADE = cases de langue vers T4 vide (dialogues de tous les natifs lus dans des zéros)
+    zx_ = bool(json.load(open(os.path.join(os.path.dirname(os.environ['HSFA_GREFFE_PTRS']), 'greffe.json'), encoding='utf-8')).get('x2_zone'))
+    assert zx_ == MAX_ARCADE, 'MAX_ARCADE=%d mais greffe.json %s de « x2_zone » (env.sh de la construction)' % (MAX_ARCADE, 'a' if zx_ else "n'a pas")
+    if MAX_ARCADE: x2_charge(GRF_BLOB, T)
+    if MAX_FINS: poses_fin(GRF_BLOB)
     p32 = lambda v: struct.pack('<I', v & 0xFFFFFFFF)
     phys = json.load(open(os.path.join(P['DIR'], 'src', 'physique_max_arcade.json'), encoding="utf-8"))
     # contrôle de place : Ryu ($00) des sauts d'Hyper = arcade
@@ -166,6 +181,13 @@ def habillage(p, i, pose):
     # nom de la sélection / du VS (cartouche, frame $0C MAXNOM_<id>) : listes +$40 et +$180 de la structure des noms
     # 0x697ED0 (= Upper 0x961B30 / 0x961C70 ; lignes de 8 o, pointeur à +4) ; bandeaux, WINNER, carte : plus tard
     for t in (H_NOMS + 0x40, H_NOMS + 0x180): pose(t + 4, i, struct.pack('<I', S('MAXNOM_%s' % p)), 8); n += 1
+    if MAX_ARCADE:                                    # (L3, pas 2) mêmes noms dans la copie X2 (Upper 0x961AF0) lue par l'Arcade
+        for g_ in (0x40, 0x180): pose_copie(0x961AF0, i, struct.pack('<I', S('MAXNOM_%s' % p)), 8, dec_orig=g_, decal=4); n += 1
+    if MAX_ARCADE and 'MAXCARTE_%s' % p.upper() in P['SYM']:   # (L3, pas 2) nom sur la CARTE du monde (Upper MAX : 0x967F2A
+        # +$292 / +$3D2, listes {attr, frame} ; attr de l'entrée native de même hauteur : $30000008 pour Eagle)
+        for g_ in (0x292, 0x3D2):
+            # [$26] d'Upper = frame de Ryu avec un autre attribut : seul le pointeur de frame est contrôlé
+            pose_copie(0x967F2A, i, struct.pack('<II', 0x30000008, S('MAXCARTE_%s' % p.upper())), 8, dec_orig=g_, ctrl=(4, 8)); n += 1
     journal('habillage $%s (tables, emplacement 1) : nom du HUD $%x, visages $%x / $%x, aperçu APS_%s, portraits, nom' % (p, N['code'], VIS['J1']['code'], VIS['J2']['code'], p))
     return n
 
@@ -175,6 +197,236 @@ def habillage(p, i, pose):
 # par le contenu du bloc de Ryu). Codes des frames : emplacement 1 (plan_commun_max.code : P2_BASE + g - G0 - $1000). Bloc posé à
 # la fin des données MAX (T4). Poses >= 32 (bande partagée : yeux du VS / de la victoire) : non posées en L2 (relevé).
 H_POSES, H_PAL_PORTRAITS = 0x62EBA0, 0x67E1E0
+# (L3, pas 2, M3) COPIES X2 : relevé des tables prolongées (greffe.json « x2 », écrit par greffe3.py avant la traduction) et
+# pose dans le bloc de données de la greffe (GRF_BLOB, ordre PS2), avec le même contrôle de la valeur d'avant que pose()
+X2C = {}
+def x2_charge(blob, T):
+    J = json.load(open(os.path.join(os.path.dirname(os.environ['HSFA_GREFFE_PTRS']), 'greffe.json'), encoding='utf-8'))
+    ptrs = {int(l_.split()[0], 16) for l_ in open(os.environ['HSFA_GREFFE_PTRS'], encoding='utf-8') if l_.strip()}
+    X2C.update(blob=blob, x=T.GRF_X, ptrs=ptrs, t={int(d['upper'], 16): dict(d, copie=int(d['copie'], 16)) for d in J['x2']})
+    journal('copies X2 : %d tables relevées (greffe.json)' % len(X2C['t']))
+def pose_copie(u, i, b, e, groupe=None, decal=0, attendu=None, dec_orig=None, ctrl=None):
+    """entrée i de la copie X2 de la table d'Upper u (simple : copie + e·i ; banque : groupe = n° du décalage d'en-tête de la
+    copie, entrée à copie + en-tête[groupe] + e·i) ; avant = entrée 0 du groupe, nulle ou attendu (ctrl = (début, fin) :
+    seuls ces octets de l'entrée sont comparés)"""
+    d = X2C['t'][u]; B = X2C['blob']; c = d['copie'] - X2C['x']
+    if dec_orig is not None:                          # groupe désigné par son décalage dans l'en-tête d'ORIGINE (Upper)
+        assert d['entete'].count(dec_orig) >= 1, 'copie de T_%x : décalage $%x absent de l\'en-tête' % (u, dec_orig)
+        groupe = d['entete'].index(dec_orig)
+    if d['genre'] == 'banque': c += struct.unpack_from('<h', B, c + 2 * groupe)[0]
+    else: assert d['genre'] == 'simple' and groupe is None, 'pose_copie : T_%x genre %s' % (u, d['genre'])
+    a = c + e * i + decal; avant = bytes(B[a:a + len(b)])
+    ok = (bytes(B[c + decal:c + decal + len(b)]), bytes(len(b))) + ((attendu,) if attendu else ())
+    if ctrl: avant, ok = avant[ctrl[0]:ctrl[1]], tuple(x[ctrl[0]:ctrl[1]] for x in ok)
+    assert avant in ok, 'copie de T_%x [$%x] : avant %s (attendu %s)' % (u, i, avant.hex(), ' / '.join(x.hex() for x in ok))
+    assert not any(a <= q < a + len(b) for q in X2C['ptrs']), 'copie de T_%x [$%x] : case relogée comme pointeur de code' % (u, i)
+    B[a:a + len(b)] = b; return avant
+
+# (L3, pas 4) tables d'Upper lues par le moteur des fins, posées dans la RÉGION COPIÉE (greffe.json « regions ») : banques
+# d'animation des acteurs de fin (Upper MAX : T_BANQUES_ACTEURS 0x619B50, 40 longs, entrée [$26] seule, table non prolongée :
+# L3_PAS4 §L3-12.4) et source de palettes n° 13 (0x60B594, source partagée des jeux neufs des fins MAX, nulle à l'origine)
+U_BANQUES_ACTEURS, U_SOURCE13 = 0x619B50, 0x60B594
+def pose_region(blob, u, b, attendus, nom):
+    """long(s) b à l'adresse d'Upper u dans la copie de sa région (bloc de données de la greffe, ordre PS2) ; la valeur
+    d'avant doit être dans attendus ; la case ne doit pas être un pointeur de code relogé (greffe_ptrs)"""
+    J = json.load(open(os.path.join(os.path.dirname(os.environ['HSFA_GREFFE_PTRS']), 'greffe.json'), encoding='utf-8'))
+    r = [o + u - a for a, e, o in ([int(x, 16) for x in t] for t in J['regions']) if a <= u < e]
+    assert len(r) == 1, 'Upper 0x%x : %d région(s) copiée(s)' % (u, len(r))
+    k = r[0]; avant = bytes(blob[k:k + len(b)])
+    assert avant in attendus, '%s (Upper 0x%x) : avant %s (attendu %s)' % (nom, u, avant.hex(), ' / '.join(x.hex() for x in attendus))
+    ptrs = {int(l_.split()[0], 16) for l_ in open(os.environ['HSFA_GREFFE_PTRS'], encoding='utf-8') if l_.strip()}
+    assert not any(k <= q < k + len(b) for q in ptrs), '%s : case relogée comme pointeur de code' % nom
+    blob[k:k + len(b)] = b
+    return k
+def poses_fin(blob):
+    """(L3, pas 4) entrée [$26] de la table des banques d'animation des acteurs de fin = FIN_ANIM_26 (attendu avant : celle de
+    Ryu, [0]) ; source de palettes n° 13 = FINMAX_PAL_SRC (nulle avant)"""
+    J = json.load(open(os.path.join(os.path.dirname(os.environ['HSFA_GREFFE_PTRS']), 'greffe.json'), encoding='utf-8'))
+    r = [o + U_BANQUES_ACTEURS - a for a, e, o in ([int(x, 16) for x in t] for t in J['regions']) if a <= U_BANQUES_ACTEURS < e]
+    assert len(r) == 1; ryu = bytes(blob[r[0]:r[0] + 4])
+    for p in PERSOS:
+        i = int(p, 16)
+        if 'FIN_ANIM_%02X' % i not in P['SYM']: continue
+        pose_region(blob, U_BANQUES_ACTEURS + 4 * i, struct.pack('<I', S('FIN_ANIM_%02X' % i)), (ryu,), 'T_619B50[$%x]' % i)
+        journal('fin : T_619B50[$%x] (banque d\'animation des acteurs de fin, région copiée) = FIN_ANIM_%02X $%x' % (i, i, S('FIN_ANIM_%02X' % i)))
+    v = struct.pack('<I', S('FINMAX_PAL_SRC'))
+    pose_region(blob, U_SOURCE13, v, (bytes(4), v), 'source de palettes n° 13')
+    listes_palettes_fin(blob)
+    if MAX_FINS_PAL: amorces_enregistrements()
+    journal('fin : source de palettes n° 13 (0x60B594, région copiée) = FINMAX_PAL_SRC $%x' % S('FINMAX_PAL_SRC'))
+
+def fin_modele():
+    """FIN_MODELE d'Upper MAX (fin d'arcade servant de modèle, session MAX) lu dans l'intégration matérialisée de la
+    préparation (jamais recopié ici)"""
+    t = open(os.path.join(P['DIR'], '..', 'untranspile', 'integre_max.py'), encoding='utf-8').read()
+    m = re.search(r'^FIN_MODELE = (\{[^}]*\})', t, re.M); assert m, 'FIN_MODELE absent de integre_max.py (préparation)'
+    import ast
+    return {int(k, 16): v for k, v in ast.literal_eval(m.group(1)).items()}
+def listes_palettes_fin(blob):
+    """(L3, pas 4) FINxx_PAL_LISTE (préparation, faite pour Upper MAX) commence par les entrées de la liste de jeux de palettes
+    du MODÈLE, en adresses PS2 d'UPPER (0x92567C… pour Zangief) : dans la greffe ces adresses ne sont pas celles des copies
+    (le talon CONV les enverrait ailleurs : chargeur de palettes en faute, fin d'Eagle). Elles sont remplacées par les
+    entrées de la COPIE de la liste du modèle (copie X2 de 0x60B5A0 [modèle] -> liste copiée), contrôlées par leur disposition
+    (mêmes écarts entre entrées) ; les jeux neufs (adresses étiquetées de T4) restent"""
+    FM = fin_modele(); B = P['BLOB']; org = P['ORG']
+    for p in PERSOS:
+        i = int(p, 16); nom = 'FIN%s_PAL_LISTE' % p
+        if nom not in P['SYM'] or i not in FM: continue
+        o = S(nom) - org; lw = lambda k: (struct.unpack_from('>H', B, o + 4 * k + 2)[0] << 16) | struct.unpack_from('>H', B, o + 4 * k)[0]
+        n = 0
+        while lw(n) and not (lw(n) >> 24): n += 1                      # entrées du modèle (non étiquetées)
+        assert n and (lw(n) >> 24) == 1, '%s : liste inattendue (%d entrées du modèle)' % (nom, n)
+        d = X2C['t'][0x60B5A0]; c = d['copie'] - X2C['x']
+        lg = struct.unpack_from('<I', blob, c + 4 * FM[i])[0] - X2C['x']
+        g = [struct.unpack_from('<I', blob, lg + 4 * k)[0] for k in range(n)]
+        assert [v - g[0] for v in g] == [lw(k) - lw(0) for k in range(n)], '%s : disposition différente de la copie de la liste du modèle $%x' % (nom, FM[i])
+        u0 = lw(0)
+        for k in range(n): struct.pack_into('>HH', B, o + 4 * k, g[k] & 0xFFFF, g[k] >> 16)
+        journal('fin : %s : %d entrées du modèle $%x (Upper $%x…) -> copie de la greffe ($%x…)' % (nom, n, FM[i], u0, g[0]))
+
+# (L3, pas 4, 22/11, décision de l'utilisateur du 21/11 : voie (b)) PALETTE DU JOUEUR des acteurs de fin « perso MAX lui-même »
+# (enregistrement : classe $4B, drapeau +4 bit 0 ; disposition IMAGE : octet 0 = sous-type, 1 = classe, 5 = drapeaux). Upper MAX
+# fait ce geste (MAX_PALPROPRE : OBJ 30 = palette du joueur dont l'id est celui de l'acteur, 3 tampons) par un JSR à la fin du
+# générateur d'acteurs, chemin commun aux natifs (interdit ici, cycles des fins). Ici : le sous-type de ces enregistrements
+# devient un sous-type d'AMORCE $58 + k (AMORCES_4B[k] = sous-type natif ; T_de9700 prolongée, tremplins ACT4B_58-5F) ; à son
+# premier passage dans l'aiguillage de la classe $4B, l'amorce fait le geste (PALB : celui de MAX_PALPROPRE, objet en A4 = A6,
+# source recalculée : palette_joueur), rend le sous-type natif (bit 7 gardé) et repasse par l'aiguillage : aucun cycle sur un
+# acteur natif.
+def amorces_enregistrements():
+    B = P['BLOB']; org = P['ORG']
+    for p in PERSOS:
+        nom = 'FIN%s_ACTEURS' % p
+        if nom not in P['SYM']: continue
+        o0 = S(nom) - org; ng = struct.unpack_from('>H', B, o0)[0] // 2; n = 0; vus = {}
+        for g in range(ng):
+            o = o0 + struct.unpack_from('>H', B, o0 + 2 * g)[0]
+            while struct.unpack_from('>h', B, o)[0] >= 0:
+                if B[o + 5] & 1:
+                    assert B[o + 1] == 0x4B and B[o] in AMORCES_4B, '%s groupe %d : palette propre sur classe $%x / sous-type $%x (AMORCES_4B)' % (nom, g, B[o + 1], B[o])
+                    k = AMORCES_4B.index(B[o]); vus[B[o]] = 0x58 + k; B[o] = 0x58 + k; n += 1
+                    # (22/11) palette ABSOLUE de l'enregistrement (+6, octet 7 en disposition image) = 30 : le générateur la recopie
+                    # dans l'objet dès sa création (l'amorce ne passe qu'au 1er passage dans l'aiguillage). Gardé ; nécessité non
+                    # mesurée : la cause des couleurs fausses des scènes 5-10 était la source ($14C réécrit pendant la fin, PALB)
+                    B[o + 7] = 30
+                o += 32
+                assert o < len(B), nom
+        assert n, '%s : aucun acteur « palette propre »' % nom
+        journal('fin : %s : %d acteurs « palette propre » -> sous-types d\'amorce %s' % (nom, n, ', '.join('$%02X->$%02X' % (v, a) for a, v in sorted(vus.items()))))
+
+def palette_joueur(img, z):
+    """(22/11) PALB, objet en A4 : le geste de MAX_PALPROPRE (session MAX : drapeau +$18 bit 0, joueur dont l'id ramené vaut $7E
+    de l'acteur, palette OBJ 30 des 3 pages, mots | $F000) mais la SOURCE recalculée comme la routine des palettes du corps des
+    persos (Hyper va 0x60D80 : T_6452E0[$103] + $129 x 160, table où L2 pose MAXPAL_xx) au lieu du pointeur $14C du joueur :
+    pendant la fin, la routine générique d'Hyper (va 0xAA70, index $117) réécrit $14C (sonde r49/lua/sonde_14c.lua : images
+    39888, 42110…) et Eagle prenait d'autres couleurs à partir de la 5e scène. Table lue dans les DONNÉES (long PS2 : mot haut
+    en +2) ; seuls les MAX y passent. Rend l'adresse d'entrée."""
+    T6 = CTX[0][1].addr_to_68k(H_PAL) & 0xFFFFFF
+    L = {}; W = []
+    def lab(n): L[n] = len(W)
+    def br(op, n): W.extend([op, ('br', n)])
+    W += [0x082C, 0x0000, 0x0018]; br(0x6700, 'x')                                   # BTST #0,$18(A4) ; BEQ .x
+    W += [0x48E7, 0xE0C0, 0x41F9, 0x00FF, 0x8400]; br(0x6100, 't'); br(0x6700, 'ok') # MOVEM ; LEA J1,A0 ; BSR .t ; BEQ .ok
+    W += [0x41F9, 0x00FF, 0x8800]; br(0x6100, 't'); br(0x6600, 'f')                 # LEA J2,A0 ; BSR .t ; BNE .f
+    lab('ok'); W += [0x197C, 0x001E, 0x000C,                                         # MOVE.B #30,$C(A4)
+                     0x7000, 0x1028, 0x0129, 0x3200, 0xE549, 0xD041, 0xEB48,         # D0 = $129 x 160
+                     0x7200, 0x1228, 0x0103, 0xE549,                                 # D1 = $103 x 4
+                     0x43F9, T6 >> 16, T6 & 0xFFFF, 0x3431, 0x1002, 0x4842, 0x3431, 0x1000,   # D2 = T_6452E0[$103] (long PS2)
+                     0x2042, 0xD0C0]                                                 # MOVEA.L D2,A0 ; ADDA.W D0,A0
+    for pg in (0x90C3C0, 0x91C3C0, 0x9203C0): W += [0x43F9, pg >> 16, pg & 0xFFFF]; br(0x6100, 'cp')
+    lab('f'); W += [0x4CDF, 0x0307]
+    lab('x'); W += [0x4E75]
+    lab('cp'); W += [0x2F08, 0x700F]; lab('c'); W += [0x3298, 0x0059, 0xF000]; br(0x51C8, 'c'); W += [0x205F, 0x4E75]
+    lab('t'); W += [0x1028, 0x0103, 0x0C00, 0x0026]; br(0x6500, 'n'); W += [0x0C00, 0x002D]; br(0x6500, 'b'); W += [0x5B00]
+    lab('b'); W += [0xB02C, 0x007E, 0x4E75]
+    lab('n'); W += [0x7001, 0x4E75]
+    W = [((2 * L[w[1]] - 2 * k) & 0xFFFF) if isinstance(w, tuple) else w for k, w in enumerate(W)]
+    a = z.prend(W, 'PALB (palette du joueur, table $%x)' % T6)
+    return a
+
+U_AIG_4B = 0x1EFFA8                                  # Upper : MOVE.W T(PC,D0.W),D1 de l'aiguillage de la classe $4B (integre_max.AIG_ACTEURS)
+def amorces(img, z):
+    its = CTX[0][0]
+    v = va_copie(U_AIG_4B)
+    k = [it.off for it in its if it.va == v and struct.unpack_from('>H', img, it.off)[0] == 0x323B]
+    assert len(k) == 1, 'aiguillage de la classe $4B (copie va %x) : %d sites' % (v, len(k))
+    d = k[0] - 10
+    assert struct.unpack_from('>5H', img, d) == (0x102E, 0x0002, 0x0240, 0x007F, 0xD040), 'aiguillage $4B : octets en $%x' % d
+    assert struct.unpack_from('>H', img, d - 2)[0] == 0x4E75, 'aiguillage $4B en $%x : pas en tête de routine (RTS avant)' % d
+    pal = palette_joueur(img, z)                     # (22/11) PALB (même geste que MAX_PALPROPRE, source recalculée)
+    J = json.load(open(os.path.join(os.path.dirname(os.environ['HSFA_GREFFE_PTRS']), 'greffe.json'), encoding='utf-8'))
+    syn = {kk: int(vv, 16) - RB for kk, vv in J['synth'].items()}
+    # (22/11, relecture A5) la BASE MAX (et sa préparation) doit avoir été construite avec MAX_FINS_PAL=1 (tremplins ACT4B_58-5F)
+    manque = ['tremplin_ACT4B_%02X' % (0x58 + k_) for k_ in range(len(AMORCES_4B)) if 'tremplin_ACT4B_%02X' % (0x58 + k_) not in syn]
+    assert not manque, 'MAX_FINS_PAL=1 : la base MAX n\'a pas les tremplins %s : construire la base (et la préparation) avec MAX_FINS_PAL=1' % ', '.join(manque)
+    faits = []
+    for k_, st in enumerate(AMORCES_4B):
+        w = [0x2F0C, 0x284E,                                  # MOVE.L A4,-(SP) ; MOVEA.L A6,A4
+             0x4EB9, pal >> 16, pal & 0xFFFF,                 # JSR PALB (palette_joueur)
+             0x285F,                                          # MOVEA.L (SP)+,A4
+             0x022E, 0x0080, 0x0002, 0x002E, st, 0x0002,      # ANDI.B #$80,2(A6) ; ORI.B #natif,2(A6)
+             0x4EF9, d >> 16, d & 0xFFFF]                     # JMP aiguillage (tête de la routine)
+        a = z.prend(w, 'amorce $%02X -> $%02X' % (0x58 + k_, st))
+        t = 'ACT4B_%02X' % (0x58 + k_); v0 = syn['tremplin_' + t]
+        kk = sorted(it.off for it in its if v0 <= it.va < v0 + 0x20 and it.ws)
+        assert kk, 'tremplin %s absent de l\'image' % t
+        assert bytes(img[kk[0]:kk[0] + 2]) == bytes.fromhex('1b7c') and struct.unpack_from('>H', img, kk[0] + 4)[0] == 0xFFFE, 'tremplin %s : forme inattendue' % t
+        struct.pack_into('>HI', img, kk[0], 0x4EF9, a)
+        faits.append('%s $%x -> $%x' % (t, kk[0], a))
+    journal('fin : amorces de la classe $4B (aiguillage $%x, PALB $%x) : %s' % (d, pal, ', '.join(faits)))
+
+# (L3, pas 4) tremplins du lot G (greffe3.tremplins, inertes) remplis : « JMP routine.L » sur leurs 6 premiers octets.
+# Sous-types MAX des acteurs de fin -> routines de la préparation (Upper MAX : integre_max.ACTEURS_MAX, talons_acteurs)
+TREMPLINS_FIN = {'ACT4B_52': 'acteur_1d3844', 'ACT4B_53': 'acteur_1d3bb8', 'ACT4B_54': 'acteur_1d3dfc', 'ACT4B_55': 'acteur_1d4008',
+                 'ACT4B_56': 'acteur_1d4370', 'ACT4B_57': 'acteur_1d48ac', 'ACT4F_19': 'acteur_1d6588',
+                 'ACT49_2D': 'acteur_1c9704', 'ACT49_2E': 'acteur_1c970c'}
+def tremplins_acteurs(img, its):
+    J = json.load(open(os.path.join(os.path.dirname(os.environ['HSFA_GREFFE_PTRS']), 'greffe.json'), encoding='utf-8'))
+    syn = {k: int(v, 16) - RB for k, v in J['synth'].items()}
+    faits = []
+    for t, r in sorted(TREMPLINS_FIN.items()):
+        if r not in P['SYM']: continue
+        v0 = syn['tremplin_' + t]
+        k = sorted(it.off for it in its if v0 <= it.va < v0 + 0x20 and it.ws)
+        assert k, 'tremplin %s (va %x) absent de l\'image' % (t, v0)
+        a = k[0]
+        assert bytes(img[a:a + 2]) == bytes.fromhex('1b7c') and struct.unpack_from('>H', img, a + 4)[0] == 0xFFFE, 'tremplin %s : forme inattendue en $%x (%s)' % (t, a, bytes(img[a:a + 8]).hex())
+        struct.pack_into('>HI', img, a, 0x4EF9, S(r) & 0xFFFFFF)
+        faits.append('%s $%x -> %s $%x' % (t, a, r, S(r) & 0xFFFFFF))
+    journal('fin : tremplins des acteurs MAX remplis (JMP) : ' + ', '.join(faits))
+
+def zones_x2():
+    """(L3, M2, lot F) tables rel16 recomposées par greffe3.py (x2_zone_<adr>.bin, ordre PS2, à côté de greffe.json) :
+    posées dans le bloc de T4 à leur adresse fixe, mots échangés (ordre de l'image) ; la place doit être libre"""
+    d = os.path.dirname(os.environ['HSFA_GREFFE_PTRS']); B = P['BLOB']; org = P['ORG'] & 0xFFFFFF
+    J = json.load(open(os.path.join(d, 'greffe.json'), encoding='utf-8')).get('x2_zone', {})
+    for a_, n_ in sorted(J.items()):
+        a = int(a_, 16); b = open(os.path.join(d, 'x2_zone_%s.bin' % a_), 'rb').read(); assert len(b) == n_
+        b += bytes(len(b) & 1); o = a - org
+        assert o >= len(B) or not any(B[o:o + len(b)]), 'T4 : place de la table $%x occupée' % a
+        if len(B) < o + len(b): B += bytes(o + len(b) - len(B))
+        B[o:o + len(b)] = bytes(b[j ^ 1] for j in range(len(b)))
+        journal('lot F : table de %d o en T4 $%x' % (len(b), a))
+
+def anims_hors():
+    """(L3, pas 3, MAX_BIO) fichiers d'animation des MAX rangés en T4 (HSFA_ANIM_HORS = "n:adresse,..." posé par greffe3.py,
+    fichiers dans ANIM_CACHE) : pointeurs internes (relatifs à LOAD_BASE = $B83800, comme les fichiers d'Upper) rendus en
+    adresses 68K ÉTIQUETÉES ($01 : le talon CONV les laisse telles quelles), octets en ordre PS2 échangés par mot (ordre de
+    l'image) ; la place doit être libre. Les natifs ne lisent jamais ces fichiers."""
+    B = P['BLOB']; org = P['ORG'] & 0xFFFFFF; LB = 0xB83800
+    for x_ in os.environ['HSFA_ANIM_HORS'].split(','):
+        n_, a_ = x_.split(':'); n, a = int(n_), int(a_, 16)
+        d = bytearray(open(os.path.join(os.environ['ANIM_CACHE'], 'f%d.bin' % n), 'rb').read()); d += bytes(-len(d) % 16)
+        k = 0
+        for o_ in range(0, len(d) - 3, 4):
+            v = struct.unpack_from('<I', d, o_)[0]
+            if LB <= v < LB + len(d): struct.pack_into('<I', d, o_, 0x01000000 | (a + v - LB)); k += 1
+        o = a - org
+        assert 0 <= o and a + len(d) <= 0x800000, 'anim %d : $%x hors de T4' % (n, a)
+        assert o >= len(B) or not any(B[o:o + len(d)]), 'T4 : place de l\'anim %d ($%x) occupée' % (n, a)
+        if len(B) < o + len(d): B += bytes(o + len(d) - len(B))
+        B[o:o + len(d)] = bytes(d[j ^ 1] for j in range(len(d)))
+        journal('anim %d (bio) en T4 $%x : %d o, %d pointeurs internes en adresses 68K' % (n, a, len(d), k))
+
 def portraits(p, i, pose):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import plan_commun_max as PC
     import array
@@ -220,9 +472,11 @@ def portraits(p, i, pose):
             if offs[t_['pose']] >= 0x1704: bande += 1; continue
             dej = deja.get(offs[t_['pose']])          # poses qui partagent une ligne (décalages égaux) : la dernière gagne, comme Upper
             pose(H_POSES + offs[t_['pose']] + 4, i, struct.pack('<I', a), 8, attendu=dej); n += 1
+            if MAX_ARCADE: pose_copie(0x674C00, i, struct.pack('<I', a), 8, groupe=t_['pose'], decal=4, attendu=dej)   # (L3) face-à-face
             deja[offs[t_['pose']]] = struct.pack('<I', a)
         blk += bytes(len(blk) & 1)
     pose(H_PAL_PORTRAITS, i, struct.pack('<I', PB), 4, attendu=struct.pack('<I', 0x68B5E0)); n += 1   # [$26] d'Hyper (mesuré) : un bloc à lui
+    if MAX_ARCADE: pose_copie(0x72BDF0, i, struct.pack('<I', PB), 4); n += 1   # (L3) palettes des portraits, copie lue par l'écran de victoire
     # palettes de SÉLECTION / VS (lues par 0x6774E0 + décalage[id] + couleur × 128 : 4 palettes par couleur ; [$26] d'Hyper
     # = bloc de Ryu) : bloc propre de 6 × 128 o, comme Upper MAX (SELPAL) : palettes 0-3 du fichier, celles de la sélection
     # (variantes, 4 v + r) aux emplacements visés par les attributs ; lecteur dévié par le talon E (fin())
@@ -314,6 +568,9 @@ def image(img, its, T, W, EXT_PLUS, carte_lignes, code_fin):
     recul_tables(img, T)
     sites_prises(img)
     if MAX_E5: sites_habillage(img)
+    if MAX_ARCADE: zones_x2()
+    if MAX_FINS: tremplins_acteurs(img, its)
+    if os.environ.get('HSFA_ANIM_HORS'): anims_hors()
     for org, b in ((P['ORG'], P['BLOB']), (P['T5'], P['BLOC'])):
         open(os.path.join(W, 'ext_%06x.bin' % (org & 0xFFFFFF)), 'wb').write(bytes(b)); EXT_PLUS.append('%06x' % (org & 0xFFFFFF))
     journal('blocs MAX : données $%x (%d o), Eagle $%x (%d o)' % (P['ORG'] & 0xFFFFFF, len(P['BLOB']), P['T5'] & 0xFFFFFF, len(P['BLOC'])))
@@ -328,6 +585,7 @@ def fin(img):
     if PERSOS: talon_prises(img, z)
     if PERSOS and MAX_E5: talons_habillage(img, z)
     if MAX_SEL: talons_selection(img, z)
+    if PERSOS and MAX_FINS and MAX_FINS_PAL: amorces(img, z)
     journal('fin : zone $%x-$%x %s' % (ZONE_CODE[0], ZONE_CODE[1] - 1, 'vide' if not any(img[ZONE_CODE[0]:ZONE_CODE[1]]) else 'occupée'))
     open(os.path.join(W_[0], 'max_journal.txt'), 'w', encoding="utf-8").write('\n'.join(JOURNAL) + '\n')
 
@@ -407,13 +665,19 @@ def talons_habillage(img, z):
 
 # (méthode d'Upper MAX : integre_max.talon_prises, note LECONS_UPPER_MAX §2) masques de prise par id : ids < $20 = masque
 # de 32 bits, ids $20-$3F = « ADDI.B #$E0,D3 ; MOVEQ #m,D0 ; BSR lecteur (BTST.L D3,D0) » ; les MOVEQ d'Hyper (sol KK #$17,
-# air PP #$29, air KK #$17, = bits 32-37 des masques PSP, vérifié) n'ont pas les ids MAX : prise avant + KK d'Eagle jamais
-# reconnue (banc : E26h). L'immédiat du MOVEQ devient m' = m | bits des MAX lus dans les masques PSP de 48 bits de l'EBOOT
-# (0x213F68 / 7A / 80, bit [id PSP]), sur place (Upper MAX : talon ; ici, tant que m' < $80, aucun talon). Sites d'Hyper par va MIPS (fichier) : homologues d'Upper 0x240E38 / 0x24146C / 0x241594. MAX_PRISES=0 : sans.
+# air PP #$29, air KK #$17, = bits 32-37 des masques PSP, vérifié) n'ont pas les ids MAX. (L3, pas 1, décision du 13/11 soir)
+# les 6 octets « ADDI.B #$E0,D3 ; MOVEQ #m,D0 » deviennent « MOVE.L #m',D0 » (6 octets, 12 cycles pour 12) aux 3 sites, pour
+# les 4 MAX : BTST.L D3,D0 prend D3 modulo 32 (= id - $20 pour les ids $20-$3F, comme après l'ADDI), D3 n'est pas relu
+# ensuite (lu sur les 20 appelants) ; m' = m | bits des MAX lus dans les masques PSP de 48 bits de l'EBOOT (0x213F68 / 7A /
+# 80, bit [id PSP]), jusqu'au bit 31 ($3F). Aucun talon ; L4 / L5 ne changent plus que la constante. Sites d'Hyper par va
+# MIPS (fichier) : homologues d'Upper 0x240E38 / 0x24146C / 0x241594. MAX_PRISES=0 : sans.
 MAX_PRISES = os.environ.get('MAX_PRISES', '1') == '1'
 VA_PRISES = ((0x2C1B3C, '060300e070176102', 0x213F68, 'sol KK'), (0x2C216C, '060300e070296188', 0x213F7A, 'air PP'),
              (0x2C2294, '060300e070176100ff6c', 0x213F80, 'air KK'))
-ID_PSP = {'26': 0x26}
+# (L3, décision L4-D1 (a) de l'utilisateur, 16/11) ids PSP des 4 MAX (Eagle, Maki, Yun, Ingrid) : les masques de prise portent
+# la liste COMPLÈTE des 4 MAX dès L3 (une seule preuve) ; L4 / L5 n'y touchent plus (l4_max_greffe/CONCEPTION.md §3.4)
+ID_PSP = {'26': 0x26, '27': 0x27, '2d': 0x28, '2e': 0x29}
+PRISES_4MAX = (0x000060D7, 0x000000E9, 0x00006017)   # attendus de L4 §3.4 (sol KK, air PP, air KK) : contrôle
 def sites_prises(img):
     if not (PERSOS and MAX_PRISES): return
     L = []
@@ -432,16 +696,16 @@ def talon_prises(img, z):
         m0 = img[k + 5]; m48 = int.from_bytes(eb[psp:psp + 6], 'little')
         assert (m48 >> 32) & 0x3F == m0, 'prises : %s : MOVEQ #$%x d\'Hyper != bits 32-37 du masque PSP ($%x)' % (nom, m0, (m48 >> 32) & 0x3F)
         aj = 0
-        for p in PERSOS:
+        for p in ID_PSP:                              # les 4 MAX, intégrés ou non (ids $26, $27, $2D, $2E : aucun natif)
             if (m48 >> ID_PSP[p]) & 1: aj |= 1 << (int(p, 16) - 0x20)
         m1 = m0 | aj
-        if m1 == m0: journal('prises : %s : #$%x, aucun MAX ne l\'a sur PSP : site laissé' % (nom, m0)); continue
-        # (revue finale V4) MOVEQ réécrit SUR PLACE : aucun talon, aucun cycle de plus pour les natifs ; un masque qui ne
-        # tient plus dans un MOVEQ positif (bit 7 et plus : Maki, Yun, Ingrid) demandera un talon à coût égal (L4)
-        assert m1 < 0x80, 'prises : %s : masque #$%x hors d\'un MOVEQ positif (L4 : talon à coût égal à concevoir)' % (nom, m1)
-        assert img[k + 4] == 0x70, 'prises : MOVEQ attendu en $%x' % (k + 4)
-        img[k + 5] = m1
-        journal('prises : %s : MOVEQ #$%x -> #$%x sur place en $%x (lecteur $%x)' % (nom, m0, m1, k + 4, lec))
+        assert m1 == PRISES_4MAX[[x[4] for x in SITES['prises']].index(nom)], 'prises : %s : masque #$%x != attendu de L4' % (nom, m1)
+        # (L3, pas 1) « ADDI.B #$E0,D3 ; MOVEQ #m,D0 » -> « MOVE.L #m',D0 » aux 3 sites, même si m' = m (forme unique pour
+        # les 4 MAX : L4 / L5 ne changent que la constante)
+        assert img[k:k + 4] == bytes.fromhex('060300e0') and img[k + 4] == 0x70, 'prises : ADDI.B #$E0,D3 ; MOVEQ attendus en $%x' % k
+        assert m1 < 1 << 32
+        struct.pack_into('>HI', img, k, 0x203C, m1)
+        journal('prises : %s : ADDI.B #$E0,D3 ; MOVEQ #$%x -> MOVE.L #$%08x,D0 sur place en $%x (lecteur $%x)' % (nom, m0, m1, k, lec))
 
 def _va_image():
     d = {}
@@ -457,6 +721,14 @@ def site_va(img, va, attendu, nom):
     assert img[a:a + len(b)] == b, '%s : $%x vaut %s, attendu %s' % (nom, a, img[a:a + len(b)].hex(), b.hex())
     return a
 
+def va_copie(u):
+    """(L3, 16/11) va MIPS (fichier) de la copie greffee de l'adresse d'Upper u : greffe.json « blocs » = [debut, fin, copie]
+    (meme lecture qu'etape2/ou.py) ; une seule copie attendue"""
+    J = json.load(open(os.path.join(os.path.dirname(os.environ['HSFA_GREFFE_PTRS']), 'greffe.json'), encoding='utf-8'))
+    r = [n + u - a for a, b, n in ([int(x, 16) for x in t] for t in J['blocs']) if a <= u < b]
+    assert len(r) == 1, 'Upper 0x%x : %d copie(s) greffee(s) (greffe.json « blocs »)' % (u, len(r))
+    return r[0]
+
 def jsr(img, a, cible, n):
     """remplace n octets en a par JSR cible.L puis des NOP"""
     assert n >= 6 and n % 2 == 0
@@ -466,14 +738,17 @@ def jsr(img, a, cible, n):
 # ------------------------------------------------------------------------------------------------------------------
 # SELECTION (MAX_SEL, CONCEPTION §3.1-§3.2 ; octets du module : greffe3.py MAX_SEL). Va MIPS (fichier = exec - $1F0000) :
 VA_SEUIL_HYPER = 0x319CF4     # CMPI.B #$26,D0 ; BLT  (selection d'Hyper : VERSUS, ARCADE initiale, TRAINING...)
-VA_SEUIL_GREFFE = 0xEC3D94    # meme suite dans la copie greffee (selection Arcade d'Upper)
+# meme suite dans la copie greffee (selection Arcade d'Upper) : (L3, 16/11) retrouvee par la va d'UPPER (0x255C84, routine
+# 0x255010) et la table « blocs » de greffe.json ; la va de la copie depend de la greffe (0xEC3D94 en ro9a41, deplacee par
+# les copies de FINS_A / APRES_COMBAT / FIN_SECOUSSE... : 0xEC72A4 en ro9a44), jamais ecrite en dur
+U_SEUIL_GREFFE = 0x255C84
 VA_MODE_DIR = 0x31BB50        # ecran de mode : MOVE.B $5C(A6),D1 ; EXT.W D1 (directions)
 VA_MODE_VALIDE = 0x31BE4C     # ecran de mode : ADDQ.B #2,$4(A6) ; BSET #3,$3D(A6) (validation, minuterie, copie de l'autre joueur)
 BASE_MAX = 0x26               # premiere base MAX ($117(A6) = perso de base ; ids d'Hyper < $26, versions anciennes : base < $26)
 
 def sites_selection(img):
     SITES['seuil_h'] = site_va(img, VA_SEUIL_HYPER, '0c0000266d', 'seuil (Hyper)')
-    SITES['seuil_g'] = site_va(img, VA_SEUIL_GREFFE, '0c0000266d', 'seuil (copie greffee)')
+    SITES['seuil_g'] = site_va(img, va_copie(U_SEUIL_GREFFE), '0c0000266d', 'seuil (copie greffee)')
     SITES['mode_dir'] = site_va(img, VA_MODE_DIR, '122e005c4881', 'mode : directions')
     SITES['mode_val'] = site_va(img, VA_MODE_VALIDE, '542e000408ee0003003d', 'mode : validation')
     journal('selection : seuils $%x / $%x, mode $%x / $%x' % (SITES['seuil_h'], SITES['seuil_g'], SITES['mode_dir'], SITES['mode_val']))

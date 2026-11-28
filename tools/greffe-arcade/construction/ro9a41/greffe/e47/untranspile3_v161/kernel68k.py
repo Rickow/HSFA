@@ -151,7 +151,7 @@ def build(org, vbl_addr, n_slots=16, code_conv=None):
     code = a.done()
     return code, a.labels
 
-def build_conv(org, ranges):
+def build_conv(org, ranges, jumeaux=()):
     """CONVERSION DES POINTEURS PS2 A L'EXECUTION (HANDOFF §63). ranges : [(debut, fin, ajout)] tries,
     CONTIGUS ou non (un trou = ajout 0). Rend (code, {n: adresse de la routine 'convertir An'}).
     Chaque routine preserve les drapeaux (MOVE SR/CCR) et tous les registres sauf An."""
@@ -194,6 +194,28 @@ def build_conv(org, ranges):
         a.L(g); arbre(lst[:k])
     arbre(m)
     a.L('hors'); a.emit(0x4e75)
+    # (L3 des MAX, 16/11, conv_etude/ETUDE.md §3 C) JUMEAUX DE CHEMIN : jumeaux = [(n, ref)] -> entrée ('J', n, ref), placée
+    # APRÈS l'arbre (le talon et l'arbre restent à l'octet) : mêmes instructions que le talon CONV_An suivi du chemin de la
+    # valeur PS2 ref dans l'arbre (mêmes opcodes, mêmes modes, mêmes branches prises / non prises : mêmes cycles), avec des
+    # constantes qui donnent ce résultat pour une valeur ÉTIQUETÉE (déjà convertie) et ne la changent pas : borne haute
+    # $FFFFFFFF, nœud non pris = CMPA.L #0, nœud pris = CMPA.L #$FFFFFFFF vers l'instruction suivante, ADDA.L #0.
+    for jn, jr in jumeaux:
+        assert lo <= jr < hi, 'jumeau : $%x hors des plages' % jr
+        t = 'j%d_%x' % (jn, jr); entry[('J', jn, jr)] = a.here()
+        a.emit(0x40e7)
+        a.emit(0xb1fc | (jn << 9)); a.abs_l(lo); a.bra(5, t + 's')
+        a.emit(0xb1fc | (jn << 9)); a.abs_l(0xffffffff); a.bra(4, t + 's')
+        if jn: a.emit(0xc148 | jn)
+        a.bra(1, t + 'c')
+        if jn: a.emit(0xc148 | jn)
+        a.L(t + 's'); a.emit(0x44df, 0x4e75)
+        a.L(t + 'c'); lst = m; k_ = 0
+        while len(lst) > 1:
+            k = len(lst) // 2; k_ += 1
+            if jr < lst[k][0]: a.emit(0xb1fc); a.abs_l(0xffffffff); a.bra(5, t + 'n%d' % k_); a.L(t + 'n%d' % k_); lst = lst[:k]
+            else: a.emit(0xb1fc); a.abs_l(0); a.bra(5, t + 'n%d' % k_); a.L(t + 'n%d' % k_); lst = lst[k:]
+        if lst[0][2]: a.emit(0xd1fc); a.abs_l(0)
+        a.emit(0x4e75)
     return a.done(), entry
 
 HASH_BITS = 14                              # (HANDOFF §98) table de hachage : 16 384 entrees de 8 octets (128 Ko)

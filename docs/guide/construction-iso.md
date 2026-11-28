@@ -25,7 +25,8 @@ there is no `construire.bat` and no `hsfa-<version>-construction.zip` any more.
   zip of about 740 MB instead of 190) or `--sans-flux`. Without installing anything: the all-in-one builder
   (`tools/constructeur/`, one executable per system attached to the releases), which also reads `.chd` files.
 - The USA ISO (`SLUS-21317`, 2,048 bytes/sector). `.chd`, `.bin` and `.cso` images are refused: convert to `.iso`
-  first. A folder that contains `X_DATA.BIN` is accepted too.
+  first. A folder that contains `X_DATA.BIN` is accepted too. The Japanese disc (*Street Fighter Zero Fighter's
+  Generation*, SLPM-66409) is recognised and stopped with a clear message: not supported yet.
 - Optional: `--arcade sfa3.zip` (SFA3 arcade graphics ROM) instead of rebuilding it from the ISO.
 - For **Upper MAX** (Upper + Eagle, Maki, Yun, Ingrid; §5): the PSP ISO of *Street Fighter Alpha 3 MAX*, **USA**
   (ULUS-10062) or **European** (ULES-00235 v1.01), `.iso`. Nothing else to install: the MAX code is assembled by the project's 68000
@@ -132,6 +133,8 @@ python3 scripts/construction/hsfa_build.py --anthology "Street Fighter Alpha Ant
 
 - Result: `sfa3umhsfa.zip` (driver `sfa3umhsfa` of the core). It is the state of batch **2b31**, ported to the current translator (v161: the
   program follows Upper's). The sound ROM is identical to that batch; with `--arcade`, the graphics too, except `hsfa_info.txt`.
+  State **max62** since v0.1.13 (`UM_ETAT`: max61 + the special fight intros of the MAX characters read on the PSP, §247;
+  `sz3ud.03c` `4b42f291`).
 - No PPSSPP dump and no decrypted EBOOT are needed: the ISO's `BOOT.BIN` is already in the clear (a "decrypted" ISO
   is accepted too: it only differs by `EBOOT.BIN`, which is not read). The ISO is checked: edition (`PARAM.SFO`) and
   fingerprints of the files read. A patched ISO (16:9 for example) or an encrypted EBOOT are refused with a message.
@@ -140,8 +143,8 @@ python3 scripts/construction/hsfa_build.py --anthology "Street Fighter Alpha Ant
   build moves it back to the European addresses. 6 lines of the MAX characters' texts spell "Shadowloo" on the US disc:
   they are rewritten "Shadaloo", as on the European disc and everywhere in the Anthology
   (`tools/integration-max/upper_max/psp_region.py`).
-- The Japanese edition (*Street Fighter Zero 3 Double Upper*, ULJM) is refused with a message: other code layout
-  and Japanese texts.
+- The Japanese edition (*Street Fighter Zero 3 Double Upper*, ULJM-05082) is recognised and refused with a clear
+  message (not supported yet): other code layout and Japanese texts.
 - Time: about 2 min 30 more than Upper alone; space: about 500 MB more.
 - Details and proof: [rapports/BUILD.md](../rapports/BUILD.md) §10;
   [tools/integration-max/upper_max](../../tools/integration-max/upper_max/README.md).
@@ -155,9 +158,11 @@ python3 scripts/construction/hsfa_build.py --anthology "Street Fighter Alpha Ant
 
 - Translator: the graft has its frozen copy of translator **v161** (`untranspile3_v161`, states ro9a37 to ro9a41, §221, §223, §224, §228, §230): the
   v161 fixes (§219) reach Hyper + Arcade.
-- Result: `sfa3hahsfa.zip` (driver `sfa3hahsfa` of the core), state **ro9a45** (16/11 evening, recipe `vars_ro9a45.txt` = ro9a44 + `DONNEES_BRUTES=1`: data copied from Upper kept as they are instead of being relocated as Upper RAM pointers, explosions of the base sequence of endings 0F / 10 / 19 / 1A at the right height, colours of the machine of Zangief's stage in fights, §243; same `sz3ud.03c` `37799f69…`; ro9a44, 16/11: endings fixes, credits budget, mode menu on ARCADE, portraits in the button colour, §241-§242; ro9a41, 13/11: ro9a40 + 10 pairs of words of the graft's data no longer relocated as code pointers, §230; ro9a40: colours and portraits of the versions, green band of the logo transition, §225-§228). `hyperarcade`
+- Result: `sfa3hahsfa.zip` (driver `sfa3hahsfa` of the core), state **ro9a51** (v0.1.13, recipe `vars_ro9a51.txt` = ro9a50 + the imported stage `$64`: Bison's *Alpha 2* stage with its planes, objects and super-finish rays, reached in VERSUS when player 2 takes Bison or Cammy in ZERO 2 / ALPHA and in the Arcade only through a challenger; lots made from your ISO by the step `decors`; + `CPU_68K=140`: zip key `cpu_68k=140`, the 68000 at 140 % while the core option CPU clock is on Auto; needs the v0.1.13 cores; `sz3ud.03c` `22a77f3c`; ro9a50, 23/11, recipe `vars_ro9a50.txt` = ro9a49 + `RESULT_COUCHES=1`: VERSUS RESULT screen as on the PS2, black background and table on the Upper stages, §258; `sz3ud.03c` `7ed24720…`; ro9a49 (22/11, recipe `vars_ro9a49.txt` = ro9a48_portraits + `SPRITE_VERSION=1 MODES_SHADALOO=1`: portraits of the ZERO / ZERO 2 / ALPHA versions recoloured (VS, victory, Arcade intro, character select from the validation, Ryu's headband following the gi), small sprite kept on the version screen in the colour of the hovered version, hidden SHADALOO modes by left / right on the mode screen (STALKER, SF III, SF II', MVSC), §244, §248, §249, §252, §253; `sz3ud.03c` `07f17b40…`; ro9a45, 16/11 evening, recipe `vars_ro9a45.txt` = ro9a44 + `DONNEES_BRUTES=1`: data copied from Upper kept as they are instead of being relocated as Upper RAM pointers, explosions of the base sequence of endings 0F / 10 / 19 / 1A at the right height, colours of the machine of Zangief's stage in fights, §243; same `sz3ud.03c` `37799f69…`; ro9a44, 16/11: endings fixes, credits budget, mode menu on ARCADE, portraits in the button colour, §241-§242; ro9a41, 13/11: ro9a40 + 10 pairs of words of the graft's data no longer relocated as code pointers, §230; ro9a40: colours and portraits of the versions, green band of the logo transition, §225-§228)). `hyperarcade`
   adds `upper` and `hyper`: the graft starts from their outputs (modules, animations, banks, sound). Extra steps:
   `greffe_hyperarcade` (frozen code of `tools/greffe-arcade/construction/`, about 3 min) and `paquet_hyperarcade`.
+  When the graft recipe sets `DECORS_LOTS=1` (imported SFA1 / SFA2 stages), two more steps run before the graft:
+  `module_ro2` and `decors` (stage lots made from your ISO, `tools/decors/integration/`, a few seconds).
 - The replay table is the one of Hyper (rebuilt from the ISO, or `--rejeu-table`): the graft takes the corrected
   module (per-version voices).
 - **With the arcade ROM and the workshop replay table** (`--rejeu-table`): the zip is the ro9a45 one (delivered on

@@ -1,0 +1,45 @@
+# parallaxe_sfa2.tsv — parallaxe X de scroll1 / scroll3 par rapport à scroll2 (caméra), par décor de SFA2 (section PARA
+# du lot) : X = décalage + arrondi(pente · X de scroll2) ; exact = 1 si l'écart maximal du modèle est nul.
+# Source : arcade sfa2u sous MAME, balayage de la caméra par les sondes de tools/decors/sfa2-iso/mame/, modèle ajusté
+# image par image (analyse_cam.py de l'atelier decors_sfa2_iso, hors dépôt) ; relevé du 03/11/2026.
+# Mesure sur l'ARCADE (sfa2u), versée au dépôt par exception accordée par l'utilisateur (docs/ATTENTES-ET-DECISIONS.md,
+# 23-24/11/2026), même statut que classes_mesurees.tsv : des NUMÉROS relevés une fois, lus tels quels par
+# convertit_decors.py (lot SFA2 des décors importés). Aucun octet d'arcade n'entre dans le jeu : ces nombres ne sont
+# ni du code ni des données copiées, ils paramètrent le lot fait depuis l'ISO du joueur.
+decor	plan	pente	arrondi	exact	decalage	ecart_max_px
+$00	s1	3/4	ceil	1	240	0.0
+$00	s3	1/4	floor	1	208	0.0
+$02	s1	7/16	floor	0	138	0.33
+$02	s3	7/8	floor	1	216	0.0
+$04	s1	7/8	ceil	0	472	4.2
+$04	s3	5/4	ceil	0	520	543.5
+$06	s1	1	-	0	144	6.59
+$06	s3	1/2	floor	1	288	0.0
+$08	s1	7/8	floor	1	216	0.0
+$08	s3	0	-	0	1027	1852.46
+$0A	s1	7/8	ceil	0	265	0.52
+$0A	s3	3/4	ceil	1	240	0.0
+$0C	s1	15/16	floor	0	204	6.16
+$0C	s3	1/2	floor	1	288	0.0
+$0E	s1	5/4	floor	0	15	217.49
+$0E	s3	7/16	floor	0	268	4.17
+$10	s1	3/4	ceil	0	240	4.54
+$10	s3	3/4	ceil	0	240	4.54
+$12	s1	7/16	ceil	0	199	2.12
+$12	s3	7/16	floor	0	300	2.21
+$14	s1	1/4	floor	1	464	0.0
+$14	s3	1/2	floor	1	288	0.0
+$16	s1	9/16	floor	0	276	3.25
+$16	s3	1/16	floor	0	244	3.22
+$18	s1	11/16	ceil	0	252	3.74
+$18	s3	5/8	ceil	0	264	4.76
+$1A	s1	1/2	floor	0	288	6.06
+$1A	s3	1/4	floor	0	336	3.05
+$1C	s1	3/16	floor	0	476	3.18
+$1C	s3	3/8	ceil	0	311	5.72
+$1E	s1	3/8	floor	0	312	2.73
+$1E	s3	3/16	floor	0	220	1.76
+$20	s1	15/16	ceil	1	204	0.0
+$20	s3	7/8	ceil	1	216	0.0
+$22	s1	1	-	1	192	0.0
+$22	s3	1	-	1	192	0.0

@@ -2,7 +2,8 @@
 
 **Français : [installation-fbneo-autonome-windows.fr.md](installation-fbneo-autonome-windows.fr.md)**
 
-**Test** build, attached to v0.1.9 (pre-release), v0.1.10, v0.1.11 and v0.1.12 (same build); see `CHANGELOG.md`.
+**Test** build. **New build in v0.1.13** (patches W01-W07: CPU clock on Auto, W07); v0.1.9
+(pre-release) to v0.1.12 carried the previous one (W01-W06); see `CHANGELOG.md`.
 FinalBurn Neo for 64-bit Windows, without RetroArch, with the drivers and settings of the HSFA core. It runs the **same game archives** as the libretro core (`sfa3hsfa.zip`, `sfa3uhsfa.zip`,
 `sfa3umhsfa.zip`, `sfa3hhsfa.zip`, `sfa3hahsfa.zip`, built by the project's script from your discs).
 
@@ -70,6 +71,14 @@ samplerate* gives the same output as the RetroArch core. Interpolation is set in
 
 *Input → Map game inputs…* (F5). The Coin key is also used, as in RetroArch, for the roulette of the
 character select (Hyper, Upper) and for the taunt in fights ("Taunt on Select" option).
+
+### CPU clock
+
+*Misc → CPU clock* is on **Auto** by default (patches 0038 and W07): the 68000 runs at the clock chosen for the game by
+the build (140 % for Hyper + Arcade, 100 % for the other games). A value set in the *CPU clock* dialog replaces it
+(never multiplied); a weak PC can set 100 %. While on Auto the *CPU clock* dialog shows **100**: pressing OK there
+sets a fixed 100 % (Auto is left); to go back to Auto, use *Reset CPU clock*. The choice is kept per game
+(`config\games\<game>.ini`, line `hsfa_cpu_auto`); netplay always uses Auto.
 
 ## 4. PS2 music and voice replay
 

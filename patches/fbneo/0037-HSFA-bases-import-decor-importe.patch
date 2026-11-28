@@ -1,0 +1,94 @@
+From 4b00356b9cb5769824ffde92093b28f602cc20f0 Mon Sep 17 00:00:00 2001
+From: Rickow <30348240+Rickow@users.noreply.github.com>
+Date: Sun, 22 Nov 2026 13:51:28 +0100
+Subject: [PATCH] HSFA (patch 0037): bases_import, plane bases of an imported
+ stage (Upper stage bases -> family bases when the imported-stage flag is set)
+
+---
+ src/burn/drv/capcom/cps_hsfa.cpp | 38 ++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/src/burn/drv/capcom/cps_hsfa.cpp b/src/burn/drv/capcom/cps_hsfa.cpp
+index 232aef9..c44f73b 100644
+--- a/src/burn/drv/capcom/cps_hsfa.cpp
++++ b/src/burn/drv/capcom/cps_hsfa.cpp
+@@ -122,6 +122,18 @@ static INT32 nDepuis4 = 0;							// image de la demande
+ static INT32 nVu4 = 0;								// objets de l'emplacement 4 (max sur les listes de l'image)
+ static UINT32 nPlanBase[5];							// SFA3 : bases connues de scroll1/2/3 (indices 2..4)
+ static UINT16 nPlaneReg[3];							// Upper : registres $804200-$804205
++// (HSFA, patch 0037) bases d'un DECOR IMPORTE (greffe Hyper + Arcade, decors SFA1 / SFA2 en tables unifiees) : entree
++// "bases_import=<drapeau>,<masque>,<famille>;<u1>,<u2>,<u3>;<s1>,<s2>,<s3>[;<s1>,<s2>,<s3>...]" (hexa). Quand l'octet
++// <drapeau> de la RAM a un bit de <masque> (decor importe) et qu'un registre de plan vaut la base "decor d'Upper" de ce
++// plan (<u1..u3>), la base EFFECTIVE est celle de la famille numero RAM[<famille>] (0 = 1re liste). Le jeu pose les bases
++// d'Upper aux transitions (entree de manche, K.O., fin de match) : sans ce patch, ces images montrent les plans d'Upper
++// sur les tuiles du decor importe. Aucun effet sans l'entree (coeur inchange pour toute autre construction).
++static UINT32 nCfgImpDrap = 0, nCfgImpFam = 0;
++static UINT8 nCfgImpMasque = 0;
++static UINT16 nCfgImpUpper[3] = { 0, 0, 0 };
++static UINT16 nCfgImpBases[4][3];
++static INT32 nCfgImpN = 0;								// nombre de familles (0 = patch inerte)
++static INT32 nImpEtat = 0;								// 0 = decor non importe, sinon 1 + famille
+ // (agent_alpha, patch 0010) transparence des objets, comme la PSP (SFA3 MAX ; mode 2 : Upper, Hyper). Modes :
+ // 0 = opaque (defaut, et apres un reset) ; 1 = additif sature (PSP : FIX 0xFFFFFF / 0xFFFFFF, ADD) ; 2 = alpha 50 % ;
+ // 3 = alpha 75 % ; 4 = soustractif ; le reste est reserve (opaque).
+@@ -254,6 +266,20 @@ static void HsfaParseConfig(const char *s, UINT32 n)
+ 		else if (strcmp(k, "lat4") == 0) nCfgLat4 = strtol(v, NULL, 10);
+ 		else if (strcmp(k, "lat4_max") == 0) nCfgLat4Max = strtol(v, NULL, 10);
+ 		else if (strcmp(k, "obj_differe") == 0) nCfgObjDiffere = strtol(v, NULL, 10);
++		else if (strcmp(k, "bases_import") == 0) {			// (patch 0037)
++			char *e = (char*)v;
++			nCfgImpDrap = strtoul(e, &e, 16); if (*e == ',') e++;
++			nCfgImpMasque = (UINT8)strtoul(e, &e, 16); if (*e == ',') e++;
++			nCfgImpFam = strtoul(e, &e, 16); if (*e == ';') e++;
++			for (INT32 i = 0; i < 3; i++) { nCfgImpUpper[i] = (UINT16)strtoul(e, &e, 16); if (*e == ',') e++; }
++			nCfgImpN = 0;
++			while (*e == ';' && nCfgImpN < 4) {
++				e++;
++				for (INT32 i = 0; i < 3; i++) { nCfgImpBases[nCfgImpN][i] = (UINT16)strtoul(e, &e, 16); if (*e == ',') e++; }
++				nCfgImpN++;
++			}
++			if (!nCfgImpMasque) nCfgImpN = 0;
++		}
+ 		else if (strcmp(k, "plans") == 0) {
+ 			char *e = (char*)v;
+ 			for (INT32 i = 0; i < 3; i++) {
+@@ -589,10 +615,20 @@ static void HsfaBaseWrite(UINT32 a, UINT16 d)
+ // --------------------------------------------------------------------------------------------------------------
+ // Upper : registres de base des plans du fork ($804200-$804205, unites de 64 Ko de la region graphique)
+ 
++// (patch 0037) etat du decor importe : 0, ou 1 + famille (RAM du jeu, lue a chaque calcul des bases)
++static INT32 HsfaImpEtat()
++{
++	if (!nCfgImpN || !(RamB(nCfgImpDrap) & nCfgImpMasque)) return 0;
++	INT32 f = RamB(nCfgImpFam);
++	return (f < nCfgImpN) ? 1 + f : 0;
++}
++
+ static void HsfaUpdateScroll()
+ {
++	nImpEtat = HsfaImpEtat();							// (patch 0037)
+ 	for (INT32 k = 0; k < 3; k++) {
+ 		UINT16 b = nPlaneReg[k] & ~nCfgMarqueUpper;	// (patch 0017) sans les bits de marquage
++		if (nImpEtat && nPlaneReg[k] == nCfgImpUpper[k]) b = nCfgImpBases[nImpEtat - 1][k];	// (patch 0037)
+ 		nCpsGfxScroll[k + 1] = b ? ((UINT32)b << 16) : 0x800000;
+ 	}
+ }
+@@ -769,6 +805,7 @@ static void HsfaPublier()
+ void HsfaFrameDone()
+ {
+ 	if (!HsfaMode) return;
++	if (HsfaMode == 2 && nCfgImpN && HsfaImpEtat() != nImpEtat) HsfaUpdateScroll();	// (patch 0037) drapeau change
+ 	if (nCfgObjDiffere) HsfaPublier();					// (patch 0027) apres la prise de l'image (CpsObjGet)
+ 	if (nPlanesPending) {								// banc_plans.lua (HSFA_PLANS) : bases ecrites a la 1re image
+ 		for (INT32 k = 0; k < 3; k++) HsfaPlaneWrite(k, nCfgPlans[k], 0xFFFF);
+@@ -1839,6 +1876,7 @@ INT32 HsfaExit()
+ 	nCpsGfxLenMin = 0;
+ 	bHsfaGfx20 = 0;
+ 	nHsfaExtBase = 0xA00000; nHsfaExtLen = 0x500000;
++	nCfgImpN = 0; nImpEtat = 0;							// (patch 0037)
+ 	return 0;
+ }
+ 
+-- 
+2.53.0
+

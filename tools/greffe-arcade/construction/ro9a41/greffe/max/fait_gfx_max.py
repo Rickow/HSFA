@@ -12,7 +12,7 @@ Regle (S6 §1.2) : un code < G_MAX (ROM SFA3, tuiles d'Upper) reste tel quel, ma
 au meme code, dans hsfa_gfx.bin de la greffe (sinon arret) ; un code >= G_MAX est renumerote $A8000 + debut + rang de
 1re apparition (bits 29-30 de miroir gardes). Pas 8 de L2 (--prep) : segment commun MAX = habillage (emplacement 1 : suite libre de plan2, plan_commun_max) et aperçus (emplacement 0 : f545 prolongée). Sans --prep : n'est pas
 encore pose : sa ligne est vide. Aucune donnee de jeu dans le depot : l'outil lit le cache de la session MAX."""
-import argparse, os, struct, sys
+import argparse, os, re, struct, sys
 G_MAX = 0x4DAAB                 # 1er code des tuiles MAX dans le cache d'Upper MAX (max_cache.py)
 BASE = 0xA8000                  # code global de $5400000 (patch 0033)
 T = 128                         # octets par tuile (format interne)
@@ -80,7 +80,8 @@ def main():
             d_ = open(fp, 'rb').read(); os.remove(fp); open(fp, 'wb').write(d_)   # copie propre (jamais écrire dans la cible d'un lien)
         p2 = list(struct.unpack('<%dI' % (os.path.getsize(fp) // 4), open(fp, 'rb').read()))
         assert len(p2) == 0x10000, 'plan2.bin : %d entrées (65 536 attendues)' % len(p2)
-        av = p2[PC.P2_BASE:PC.P2_BASE + len(pl)]
+        av = p2[PC.P2_BASE:PC.P2_BASE + len(pl)]; p2_0 = list(p2)
+        assert PC.P2_BASE + len(pl) <= PC.POSE_BASE, 'plan2 : habillage jusqu\'à $%X, au-delà de POSE_BASE $%X' % (PC.P2_BASE + len(pl), PC.POSE_BASE)
         assert all(av[k] == av[0] + k for k in range(len(av))), 'plan2 : la suite $%X- n\'est pas celle attendue' % PC.P2_BASE
         for rang, (loc, src_, k) in enumerate(pl):
             b_ = plus if src_ == 'plus' else port
@@ -104,6 +105,42 @@ def main():
                 k = A_['g'] - G_PLUS + j; t_ = plus[k * T:(k + 1) * T]; assert len(t_) == T
                 t0[A_['local'] + j] = BASE + len(membre) // T; membre += t_
         open(fc, 'wb').write(struct.pack('<%dI' % len(t0), *t0))
+        # (L3, pas 3, 16/11) BIO des MAX (MAX_BIO=1) : greffe3.banques() a copié la table de tuiles de la préparation
+        # (bio_<id>_hx.bin) en banque f<n> ; ses codes sont ceux d'Upper MAX (G_PLUS + k : max_plus_gfx à sa place d'Upper MAX,
+        # hors de la région du pilote : portrait de la bio non dessiné, L3-11) -> tuiles rangées à la suite du segment commun,
+        # code BASE + rang ; les autres codes (tuiles d'arcade, $FFFFFFFF) inchangés. Banque retrouvée par son contenu.
+        # (L3, pas 4, 21/11) même traitement pour la table des tuiles des DÉCORS de la fin d'un MAX (max_plus.json « decor »,
+        # banque du fichier de fin fictif, MAX_FINS=1) ; absente (MAX_FINS=0) : rien
+        for genre_, pid in [('bio', p_) for p_ in sorted(HP.get('bio', {}))] + [('decor', p_) for p_ in sorted(HP.get('decor', {}))]:
+            src_ = open(os.path.join(a.prep, HP[genre_][pid]['table']), 'rb').read()
+            # (22/11) banque de fin d'un MAX = table du modèle PUIS celle des décors (greffe3.banques) : retrouvée par sa FIN
+            fb_ = [f for f in sorted(os.listdir(a.sortie)) if re.fullmatch(r'f\d+\.bin', f) and not os.path.islink(os.path.join(a.sortie, f))
+                   and (os.path.getsize(os.path.join(a.sortie, f)) == len(src_) or (genre_ == 'decor' and os.path.getsize(os.path.join(a.sortie, f)) > len(src_)))
+                   and open(os.path.join(a.sortie, f), 'rb').read()[-len(src_):] == src_]
+            if not fb_: continue                         # MAX_BIO=0 / MAX_FINS=0 : aucune banque
+            assert len(fb_) == 1, '%s %s : banques %s' % (genre_, pid, fb_)
+            src_ = open(os.path.join(a.sortie, fb_[0]), 'rb').read()   # table entière (tête du modèle comprise : codes d'arcade, inchangés)
+            tb_ = list(struct.unpack('<%dI' % (len(src_) // 4), src_)); rg_ = {}
+            for i_, v_ in enumerate(tb_):
+                if G_PLUS <= v_ < G_PLUS + len(plus) // T:
+                    if v_ not in rg_:
+                        k = v_ - G_PLUS; rg_[v_] = BASE + len(membre) // T; membre += plus[k * T:(k + 1) * T]
+                    tb_[i_] = rg_[v_]
+            assert rg_, '%s %s : aucun code de max_plus_gfx dans %s' % (genre_, pid, fb_[0])
+            open(os.path.join(a.sortie, fb_[0]), 'wb').write(struct.pack('<%dI' % len(tb_), *tb_))
+            print('fait_gfx_max : %s %s (%s) : %d tuiles -> $%X-' % (genre_, pid, fb_[0], len(rg_), min(rg_.values())))
+            # (L3, pas 4, 22/11) pose finale du générique (plan_commun_max.poses_generique) : places fixes de plan2 -> tuiles de la
+            # table des décors de la fin (codes LOCAUX de l'emplacement 4 de la frame FDxx_n), pour l'acteur $4E en emplacement 1
+            if genre_ == 'decor':
+                for rang_, po_ in sorted(PC.poses_generique(os.path.join(os.path.dirname(os.path.abspath(a.fork)), 'converti'), os.path.join(a.prep, 'blocs')).items()):
+                    if rang_ != int(pid, 16) and not (rang_ == 0x3D and pid == '2d'): continue
+                    for j_, c_ in enumerate(po_['codes']):
+                        x_ = PC.pose_place(rang_, j_)
+                        assert p2[x_] == p2_0[x_] == p2_0[PC.P2_BASE] + x_ - PC.P2_BASE, 'plan2 [$%X] : place de la pose non libre' % x_
+                        assert c_ < len(tb_) and tb_[c_] != 0xFFFFFFFF, 'pose %s : code $%x hors de la table des décors' % (po_['frame'], c_)
+                        p2[x_] = tb_[c_]
+                    print('fait_gfx_max : pose du générique $%X (%s) : %d places de plan2 $%X- -> tuiles de %s' % (rang_, po_['frame'], len(po_['codes']), PC.pose_place(rang_, 0), fb_[0]))
+                open(fp, 'wb').write(struct.pack('<%dI' % len(p2), *p2))
         membre += bytes((-len(membre)) % (ALIGN * T))
         lignes.append(('commun_max', 'plan2,f%s' % a.commun0, d5, len(membre) // T))
         print('fait_gfx_max : f%s prolongée de %d à %d entrées (aperçus de sélection, tuiles $%X-)' % (a.commun0, n0, len(t0), BASE + seg))

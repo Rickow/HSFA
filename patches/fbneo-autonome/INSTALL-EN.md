@@ -1,6 +1,7 @@
 # Standalone FinalBurn Neo HSFA (Windows) — install
 
-**Test build**, attached to v0.1.9 (pre-release), v0.1.10, v0.1.11 and v0.1.12 (same build); see `CHANGELOG.md`.
+**Test build**. **New build in v0.1.13** (patches W01-W07: CPU clock on Auto, W07); v0.1.9
+(pre-release) to v0.1.12 carried the previous one (W01-W06); see `CHANGELOG.md`.
 FinalBurn Neo for 64-bit Windows, without RetroArch, with the HSFA drivers and settings. It runs **the same game archives** as the libretro core (`sfa3hsfa.zip`, `sfa3uhsfa.zip`, `sfa3umhsfa.zip`,
 `sfa3hhsfa.zip`, `sfa3hahsfa.zip`, built by the project's script from your own discs).
 
@@ -38,6 +39,9 @@ the right size is accepted silently, as in the RetroArch core.
   Correct aspect ratio*.
 - **Sound**: FBNeo for Windows defaults to 44100 Hz, RetroArch to 48000 Hz (*Audio → Plugin options → 48000Hz
   samplerate* gives the same output as the RetroArch core).
+- **CPU clock** (*Misc → CPU clock*, patches 0038 and W07): **Auto** by default = the game's 68000 clock chosen by the
+  build (140 % for Hyper + Arcade, else 100 %); a value set in the dialog replaces it (a weak PC can set 100 %);
+  while on Auto the dialog shows 100 and OK there sets a fixed 100 %; *Reset CPU clock* goes back to Auto; kept per game (`config\games\<game>.ini`, line `hsfa_cpu_auto`).
 - **Controls**: *Input → Map game inputs…* (F5). Coin also drives the character roulette (Hyper, Upper) and the taunt in
   fights, as in RetroArch.
 

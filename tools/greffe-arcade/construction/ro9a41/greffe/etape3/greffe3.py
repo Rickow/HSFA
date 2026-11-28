@@ -20,7 +20,7 @@ Etape 2 : construction du module Hyper augmente (ro9a) a partir d'un plan (plan.
   - $102 -> $116 : deplacement des lectures reperees (PATCH_116) dans le code greffe.
 Ecrit constructions/<nom>/ : ro9a_module.bin, greffe_donnees.bin, greffe_ptrs.txt, greffe.json, env.sh ;
 avec --construire : assemblage par la copie du traducteur (TRAVAIL=constructions/<nom>/b9)."""
-import os, sys, struct, json, pickle, collections, bisect, subprocess
+import os, sys, struct, json, pickle, collections, bisect, subprocess, shutil, copy
 
 def _lien(src, dst):   # (hyperarcade, portabilite) src/hsfa/liens.py (@HA_UT@) : lien symbolique, sinon (Windows sans
     try:               # droit de lien) lien physique ou copie ; HSFA_SANS_LIENS=1 : essai de cette voie
@@ -174,15 +174,53 @@ def stub_d4_vs(t_d4):
     w += [0x3c037000, 0x84641124, 0x3c037000, 0x8c631114, 0xa4640174]                    # MOVE.W D0,$174(A5)
     w += _pose_octet(FLAG_VS, 1)
     w += forme_cmpi_w(0x174, 0x50) + [0x3c037000, 0x8c631158]; bu = len(w); w += [0x04600000, 0x00000000]   # BCS -> Lu
+    if DECORS_FAM and DECORS_D4: return _d4_vs_queue(w, bh, bu)                          # (P4) same cycles as without D4
+    bi = _d4_importes(w, 0x174) if DECORS_FAM else []                                    # (jalon B, DECORS_D4)
     w += _pose_octet(FLAG_DECOR, 0)
     w += forme_cmpi_w(0x174, 0xA0) + [0x3c037000, 0x8c631158]; b2 = len(w); w += [0x04600000, 0x00000000]   # BCS -> L2
     w += [0x24030000, 0x3c027000, 0x8c421114, 0xa4430174]; j0 = len(w); w += [0x10000000, 0x00000000]      # SFA1 -> 0
     L2 = len(w); w += [0x24030002, 0x3c027000, 0x8c421114, 0xa4430174]; j2 = len(w); w += [0x10000000, 0x00000000]
     Lu = len(w); w += _pose_octet(FLAG_DECOR, 1); jf = len(w); w += [0x10000000, 0x00000000]
+    ji = []
+    if bi: _d4_poses(w, bi, ji)                                                          # (DECORS_D4) -> Lr
     Lh = len(w); w += _pose_octet(FLAG_VS, 0)
     Lr = len(w); w += [0x3c027000, 0x8c421114, 0x84430174, 0x3c027000, 0x8c421114, 0xa4430100]   # MOVE.W $174(A5),$100(A5)
+    for i in ji: w[i] |= (Lr - i - 1) & 0xffff
     w += [0xdfbf00b8, 0x27bd00c0, 0x03e00008, 0x00000000]
     for i, L in ((bh, Lh), (bu, Lu), (b2, L2), (j0, Lr), (j2, Lr), (jf, Lr)): w[i] |= (L - i - 1) & 0xffff
+    return w
+
+def forme_cmpi_w_d0(imm):
+    """(P4, 24/11) CMPI.W #imm,D0 in the recompiler's form : forme_cmpi_w with the D0 load (lh 0x1124) instead of
+    off(A5) ; same idiom as Upper 0x2E9D30 (CMPI.W #$1C,D0 ; BNE), checked against it"""
+    f = forme_cmpi_w(0, imm)
+    f = f[:1] + [0x3c027000, 0x84421124] + f[4:]
+    b5_ = C.load('ro5'); u = [struct.unpack_from('<I', b5_, 0x2E9D30 + 4 * k)[0] for k in range(len(f))]
+    assert u[0] == 0x2412001c and f[1:] == u[1:], "CMPI.W #imm,D0 form differs from Upper 0x2E9D30"
+    return f
+_TAIL_VS = [0x3c027000, 0x8c421114, 0x84430174, 0x3c027000, 0x8c421114, 0xa4430100, 0xdfbf00b8, 0x27bd00c0, 0x03e00008, 0x00000000]
+def _d4_vs_queue(w, bh, bu):
+    """(P4, 24/11, relecture E3) tail of d4_vs with DECORS_D4 : the native paths keep the cycles of d4_vs without D4.
+    Native (no D4), after MOVE.B #0,$FE10 : CMPI.W #$A0,$174(A5) 16 ; BCS.B 10 / 8 ; MOVE.W #n,$174(A5) 16 ; BRA.B 10 ;
+    MOVE.W $174(A5),$100(A5) ; RTS. Here (D0.W = $174, written just above) : CMPI.W #v,D0 8 ; BNE.B (taken) 10 ;
+    CMPI.W #$A0,D0 8 ; BCS.B 10 / 8 ; MOVE.W #n,$174(A5) 16 ; own copy of the tail (no BRA) : SFA2 36 + tail, SFA1 34 + tail,
+    as native. The Upper path (BCS -> Lu) and the non-VERSUS path (BNE -> Lh) are word for word those without D4. The
+    block of the activated stage ($FE10 = $80, $FE12 = family) is placed after the last RTS : the BNE.B of the head never
+    spans it (F2). One activated stage only (one test fits the budget ; E4 : a table per stage)."""
+    assert len(DECORS_LISTE) == 1, "DECORS_D4 : d4_vs keeps the native cycles for ONE activated stage only (E4 : a table per stage)"
+    v_ = DECORS_LISTE[0]
+    w += _pose_octet(FLAG_DECOR, 0)
+    w += forme_cmpi_w_d0(v_) + [0x3c027000, 0x8c421150]; bn = len(w); w += [0x14400000, 0x00000000]   # BNE -> Ln
+    w += [0x10000000, 0x00000000]; bp = len(w) - 2                                       # activated stage -> Lp (after RTS)
+    Ln = len(w); w += forme_cmpi_w_d0(0xA0) + [0x3c037000, 0x8c631158]; b2 = len(w); w += [0x04600000, 0x00000000]   # BCS -> L2
+    w += [0x24030000, 0x3c027000, 0x8c421114, 0xa4430174] + _TAIL_VS                    # SFA1 -> 0 ; tail
+    L2 = len(w); w += [0x24030002, 0x3c027000, 0x8c421114, 0xa4430174] + _TAIL_VS       # SFA2 -> 2 ; tail
+    Lu = len(w); w += _pose_octet(FLAG_DECOR, 1); jf = len(w); w += [0x10000000, 0x00000000]
+    Lh = len(w); w += _pose_octet(FLAG_VS, 0)
+    Lr = len(w); w += _TAIL_VS
+    Lp = len(w); w += _pose_octet(FLAG_DECOR, 0x80) + _pose_octet(FLAG_FAMILLE, 0 if DT.FAM_DE[v_] == 'sfa2' else 1)
+    jp = len(w); w += [0x10000000, 0x00000000]                                           # -> Lr
+    for i, L in ((bh, Lh), (bu, Lu), (bn, Ln), (bp, Lp), (b2, L2), (jf, Lr), (jp, Lr)): w[i] |= (L - i - 1) & 0xffff
     return w
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -267,7 +305,7 @@ def tables_tirage():
         if i < 0x24 and i not in exclus: vers = modes_perso(i, h)
         else: vers = [i]
         t += bytes(vers[r * len(vers) // 64] for r in range(64))
-    d4a = bytes((d4[i] if d4[i] < 0x50 else d4[tb[i]]) for i in range(128)) if d4 else bytes(128)
+    d4a = bytes((d4[i] if d4[i] < 0x50 or (DECORS_D4 and d4[i] in DECORS_LISTE) else d4[tb[i]]) for i in range(128)) if d4 else bytes(128)   # (jalon B) DECORS_D4 : activated stages kept
     r = [bytes(t), tb, tv, d4a]
     if TIRAGE_MODES: r += [bytes(TIR_ISM)] + [bytes(v) for _, v in TIR_CHAMPS]
     return tuple(r)
@@ -309,6 +347,29 @@ def forme_cmp_14c():
     f = [struct.unpack_from('<I', b5_, o)[0] for o in range(0x2510FC, 0x2511CC, 4)]
     assert f[2] == 0x8463014c and f[-1] == 0xac641150, [hex(x) for x in f[:3]]
     return f
+def garde_t_d4a(synth):
+    """(28/11, GUARD of the delta review, F6) T_D4A (tables_tirage) keeps the activated imported stages : no emitted stub
+    may read it. Every address a stub builds near the tables (LUI of the high half of T_D4A, then ADDIU on the same register,
+    the form of _lit_table / stub_d4_choix) is computed ; one inside T_D4A is allowed only as the BIASED base of a mode table
+    read (_lit_table(_adr_tm(k) - $80) right after D0 = TIR_V : mode value >= $80, so the byte read is in T_Mxxx, past T_D4A).
+    Anything else (an address in T_D4A, a LUI of that high half without its ADDIU) stops the build. Returns the allowed reads."""
+    t0 = _adr_tir(3); t1 = t0 + 128
+    his = {((a + 0x8000) >> 16) & 0xffff for a in (t0, t1 - 1)}
+    biais = {_adr_tm(k) - 0x80 for k in range(len(TIR_CHAMPS) + 1)} if TIRAGE_MODES else set()
+    pre = _d0_de_a5(TIR_V) + [0x3c027000, 0x84441124]                # MOVEQ #0,D0 ; MOVE.B TIR_V(A5),D0 ; lh D0 (_lit_table)
+    vus = []
+    for nom, w in synth:
+        for i, x in enumerate(w):
+            if x >> 26 != 0x0F or (x & 0xffff) not in his: continue
+            r = (x >> 16) & 31; y = w[i + 1] if i + 1 < len(w) else 0
+            assert y >> 26 == 0x09 and (y >> 21) & 31 == r and (y >> 16) & 31 == r, \
+                "stub %s word %d : LUI $%04X without its ADDIU (address near T_D4A not checkable) ; " % (nom, i, x & 0xffff) + _GUIDE_DI
+            a = ((x & 0xffff) << 16) + (y & 0xffff) - (0x10000 if y & 0x8000 else 0)
+            if not t0 <= a < t1: continue
+            assert a in biais and w[max(0, i - len(pre)):i] == pre, \
+                "stub %s word %d reads T_D4A (+$%02X) : a CPU opponent can get an imported stage ; " % (nom, i, a - t0) + _GUIDE_DI
+            vus.append((nom, i, a - t0))
+    return vus
 def stub_tirage(cible, site1):
     """talon des sites 0x24EFD0 (site1) / 0x2512CC ; cible = copie de 0x24F020 (exec)"""
     w = [0x27bdff40, 0xffbf00b8]
@@ -463,15 +524,15 @@ def stub_plans_vs():
     w = [0x27bdfff0, 0xffbf0000]
     w += _test_octet(FLAG_VS); i0 = len(w); w += [0x10600000, 0]                                  # beq -> Lf
     w += forme_cmpi_w(0x0008, 6) + [0x3c037000, 0x8c631158]; i1 = len(w); w += [0x04600000, 0]   # bltz C -> L1 (< 6)
-    w += _bases_flag(PLANS_DECOR_U, PLANS_HYPER); j1 = len(w); w += [0x10000000, 0]
+    _bases_flag(PLANS_DECOR_U, PLANS_HYPER, None, w); j1 = len(w); w += [0x10000000, 0]
     L1 = len(w)
     w += forme_cmpi_w(0x0008, 4) + [0x3c037000, 0x8c631150]; i2 = len(w); w += [0x14600000, 0]   # bne -> Lh
     w += forme_cmpi_w(0x000C, 4) + [0x3c037000, 0x8c631158]; i3 = len(w); w += [0x04600000, 0]   # bltz C -> Lh
-    w += _bases_flag(PLANS_DECOR_U, PLANS_HYPER); j2 = len(w); w += [0x10000000, 0]
+    _bases_flag(PLANS_DECOR_U, PLANS_HYPER, None, w); j2 = len(w); w += [0x10000000, 0]
     Lh = len(w); w += _bases(PLANS_HYPER)
     Lf = len(w); w += [0xdfbf0000, 0x27bd0010, 0x03e00008, 0x00000000]
     for i, L in ((i0, Lf), (i1, L1), (j1, Lf), (i2, Lh), (i3, Lh), (j2, Lf)): w[i] |= (L - i - 1) & 0xffff
-    return w
+    return _bases_queue(w)
 def fenetres():
     """morceaux (lo, hi, y) : PS2 [lo, hi) -> 68K y ; trous et coupures pour Fermeture.bloc"""
     fen = []; wi = 0; wy = FEN_68K[0][0]
@@ -529,6 +590,46 @@ U_FIN_SITES = (0x272d50,)
 U_T_SITE, U_T_PERSO, U_T_FIN, U_PERSO_TABLE = 0x628460, 0x628470, 0x6283c0, 0x60ad90
 ASSET_VBASE = 0xD20000                              # base virtuelle PS2 des fichiers anim (libre : aucun lui $D2)
 
+# (L3, pas 3) BIO (ecran d'histoire) des MAX : fichier d'animation natif par perso (session MAX : converti/plXX/bio/
+# anim_bio.bin, pointeurs relatifs a $B83800 comme les fichiers d'Upper) et table de tuiles (preparation : bio_<id>_hx.bin),
+# a un n° de fichier fictif (= Upper MAX) ; rang 40 + k de la liste « perso » des chargeurs natifs ; perso_table[id] = rang
+BIO_N = {0x26: 3938, 0x27: 3939, 0x2D: 3945, 0x2E: 3946}
+# MAX_BIO=1 : (16/11) portrait dessine : tuiles rangees dans la region du pilote (fait_gfx_max) et fichier en T4 hors du bloc
+# des natifs (anims_hors_max) ; defaut 0 tant que les 85 fins du pas 2-3 ne sont pas prouvees (Eagle garde alors la bio de
+# Ryu, perso_table[$26] = 0, comme ro9a41)
+MAX_BIO = os.environ.get("MAX_BIO", "0") == "1"
+def bio_max():
+    if not (MAX_ARCADE and MAX_BIO): return {}
+    HP_ = json.load(open(os.path.join(os.environ['MAX_PREP'], 'max_plus.json'), encoding='utf-8')).get('bio', {})
+    return {p_: (0x28 + k_, BIO_N[p_], HP_['%02x' % p_]['anim'], os.path.join(os.environ['MAX_PREP'], HP_['%02x' % p_]['table']))
+            for k_, p_ in enumerate((0x26, 0x27, 0x2D, 0x2E)) if p_ in X2_VALEURS and '%02x' % p_ in HP_}
+
+BIO_T4 = 0x7F0000                                   # (L3, 16/11) fichiers de bio des MAX en T4 (re/allocations.tsv)
+# (L3, pas 4, 21/11) MAX_FINS=1 : fichier d'animation de FIN d'un MAX = copie du fichier de fin de son modele (n° FICTIF,
+# comme Upper MAX FIN_N : clef de la carte du fork -> sa banque) range en T4 (FIN_T4, pas $2000), banque = table des tuiles
+# des decors de sa fin (preparation : max_plus.json « decor », tuiles rangees par fait_gfx_max comme la bio)
+FIN_N = {0x26: 3978, 0x27: 3979, 0x2D: 3985, 0x2E: 3986}
+FIN_T4 = 0x7B0000
+FIN_BANQUE_MODELE = {}                              # (L3, pas 4, 22/11) id MAX -> banque du fichier de fin de son modele (assets_json)
+def fin_max():
+    """{id : (n° fictif, fichier d'animation du modele, table de tuiles des decors)} des MAX de X2_VALEURS (MAX_FINS=1)"""
+    if not MAX_FINS: return {}
+    HP_ = json.load(open(os.path.join(os.environ['MAX_PREP'], 'max_plus.json'), encoding='utf-8')).get('decor', {})
+    return {p_: (FIN_N[p_], None, os.path.join(os.environ['MAX_PREP'], HP_['%02x' % p_]['table']))
+            for p_ in (0x26, 0x27, 0x2D, 0x2E) if p_ in X2_VALEURS and '%02x' % p_ in HP_}
+def anims_hors_max():
+    """(L3, 16/11) "n:adresse,..." des fichiers de bio des MAX rangés en T4 à partir de BIO_T4 (pas $1000) : HORS du bloc des
+    animations natives, dont la plage du talon CONV ne doit pas changer (le bloc des natifs finit en $D5FC50, la fenêtre PS2
+    $D60000 de la greffe commence 944 o plus loin : un fichier MAX ajouté au bloc y débordait -> portrait non dessiné, L3-11)"""
+    B_ = sorted(bio_max().items())
+    for p_, (r_, n_, an_, tb_) in B_:              # (L3, 17/11, revue §1.A.5 ii) un fichier ne deborde pas sur le suivant
+        t_ = (os.path.getsize(an_) + 15) & ~15
+        assert t_ <= 0x1000, "bio de $%x : %d o > pas $1000 en T4 (BIO_T4)" % (p_, t_)
+    L_ = ['%d:%x' % (n_, BIO_T4 + 0x1000 * k_) for k_, (p_, (r_, n_, an_, tb_)) in enumerate(B_)]
+    for k_, (p_, (n_, _, _)) in enumerate(sorted(fin_max().items())):   # (L3, pas 4) fichiers de fin des MAX, pas $2000
+        L_.append('%d:%x' % (n_, FIN_T4 + 0x2000 * k_))
+    return ','.join(L_)
+
 def assets_json(g, plages, chemin, sites_pj_plus=None):
     """profil des chargeurs natifs pour la copie du traducteur (HSFA_GREFFE_ASSETS)"""
     b5 = C.load('ro5')
@@ -536,11 +637,37 @@ def assets_json(g, plages, chemin, sites_pj_plus=None):
     def ou(v):
         for (a, b), x in plages.items():
             if a <= v < b: return x + (v - a)
-    A = dict(load_base=0xB83800, vbase=ASSET_VBASE, site=tab(U_T_SITE, 3), perso=tab(U_T_PERSO, 0x28), fin=tab(U_T_FIN, 0x28),
+    # (L3, pas 1, CONCEPTION §12.1) base MAX : listes perso / fin des chargeurs natifs a 48 entrees (40-47 = aucun fichier) :
+    # la borne CMPI.W #N des talons et la place des tables sont fixees une fois pour les 4 MAX (Yun $2D, Ingrid $2E)
+    nl_ = 0x30 if MAX_ZONES else 0x28
+    A = dict(load_base=0xB83800, vbase=ASSET_VBASE, site=tab(U_T_SITE, 3), perso=tab(U_T_PERSO, 0x28) + [[0, 0]] * (nl_ - 0x28),
+             fin=tab(U_T_FIN, 0x28) + [[0, 0]] * (nl_ - 0x28),
              sites={str(g.neuf(k)): v for k, v in U_SITES.items() if g.neuf(k) is not None},
              perso_joueur=dict({str(g.neuf(k)): v for k, v in U_PERSO_JOUEUR.items() if g.neuf(k) is not None},
                                **{str(k): v for k, v in (sites_pj_plus or {}).items()}),
              fin_sites=[g.neuf(k) for k in U_FIN_SITES if g.neuf(k) is not None], perso_table=ou(U_PERSO_TABLE))
+    for p_, (r_, n_, an_, tb_) in bio_max().items():  # (L3, pas 3) bio des MAX : rang 40 + k -> fichier fictif n_
+        assert A['perso'][r_] == [0, 0], 'bio : rang %d deja pris' % r_
+        A['perso'][r_] = [n_, n_]
+        d_ = os.path.join(os.path.dirname(chemin), 'anims_max'); os.makedirs(d_, exist_ok=True)
+        shutil.copyfile(an_, os.path.join(d_, 'f%d.bin' % n_))
+    if MAX_ARCADE:                                   # (L3, pas 2) fin provisoire d'Eagle : fichier de fin de son modele ($10)
+        assert A['fin'][0x26] == A['fin'][0] and A['fin'][0x10][0], 'fin : liste inattendue (%s / %s)' % (A['fin'][0x26], A['fin'][0x10])
+        A['fin'][0x26] = list(A['fin'][0x10])
+    if fin_max():                                    # (L3, pas 4) fichier de fin propre (copie de celui du modele, n° fictif)
+        t_ = open(os.path.join(os.environ['MAX_PREP'], '..', 'untranspile', 'integre_max.py'), encoding='utf-8').read()
+        import re as re_
+        m_ = re_.search(r'^FIN_MODELE = (\{[^}]*\})', t_, re_.M); assert m_, 'FIN_MODELE absent (preparation)'
+        import ast as ast_
+        FM_ = {int(k_, 16): v_ for k_, v_ in ast_.literal_eval(m_.group(1)).items()}
+        d_ = os.path.join(os.path.dirname(chemin), 'anims_max'); os.makedirs(d_, exist_ok=True)
+        for p_, (n_, _, tb_) in fin_max().items():
+            g_, a_ = A['fin'][FM_[p_]]; assert g_ and a_, 'fin du modele $%x sans fichier' % FM_[p_]
+            FIN_BANQUE_MODELE[p_] = g_                  # (22/11) banque du fichier de fin du modele : tete de la banque de fin MAX
+            b_ = open("@HA_ANIMS@/f%d.bin" % a_, 'rb').read()
+            assert (len(b_) + 15) & ~15 <= 0x2000, 'fin de $%x : fichier du modele f%d de %d o > pas $2000 (FIN_T4)' % (p_, a_, len(b_))
+            open(os.path.join(d_, 'f%d.bin' % n_), 'wb').write(b_)
+            A['fin'][p_] = [n_, n_]
     json.dump(A, open(chemin, 'w'), indent=1)
     return A
 
@@ -552,14 +679,33 @@ def banques(A, dossier):
     for f in os.listdir(W9):
         if f != 'carte.txt' and not os.path.exists(os.path.join(dossier, f)): _lien(os.path.join(W9, f), os.path.join(dossier, f))
     va = {}; x = A['vbase']
-    for n in sorted({a for g_, a in A['site'] + A['perso'] + A['fin'] if g_ and a}):
-        d = open("@HA_ANIMS@/f%d.bin" % n, 'rb').read(); va[n] = x; x += (len(d) + 15) & ~15
+    hors_ = {int(n_): int(a_, 16) for n_, a_ in (x_.split(':') for x_ in (anims_hors_max() if (bio_max() or fin_max()) else '').split(',') if x_)}
+    for n_, a_ in hors_.items(): va[n_] = 0x01000000 | a_   # (L3, 16/11) bio des MAX en T4 (adresse étiquetée)
+    for n in sorted({a for g_, a in A['site'] + A['perso'] + A['fin'] if g_ and a and a not in hors_}):
+        fa_ = os.path.join(os.path.dirname(dossier), 'anims_max', 'f%d.bin' % n)   # (L3) fichiers MAX (bio) de la construction
+        d = open(fa_ if n in BIO_N.values() else "@HA_ANIMS@/f%d.bin" % n, 'rb').read(); va[n] = x; x += (len(d) + 15) & ~15
+    if FENETRES:   # (L3, 17/11, revue §1.A.5 i) le bloc des animations natives ne franchit pas la fenetre PS2 suivante de la
+        # greffe (sinon le talon CONV convertit ses pointeurs par cette fenetre et sa propre plage change : bio d'Eagle, L3-11)
+        fs_ = [lo_ for lo_, hi_, y_ in fenetres()[0] if lo_ >= A['vbase']]
+        assert not fs_ or x <= min(fs_), "bloc des animations natives $%x-$%x sur la fenetre PS2 $%x de la greffe" % (A['vbase'], x, min(fs_))
+        print("bloc des animations natives : $%x-$%x ; fenetre suivante $%s ; reste %s o" % (A['vbase'], x, '%x' % min(fs_) if fs_ else '-', min(fs_) - x if fs_ else '-'))
     lignes = open(os.path.join(W9, 'carte.txt')).read().splitlines()
     sw = lambda v: ((v & 0xffff) << 16) | (v >> 16)
     for g_, a in A['site'] + A['perso'] + A['fin']:
         if g_ and a:
             lignes.append("anim %d %d" % (sw(va[a]), g_))
             src = os.path.join(W5, "f%d.bin" % g_); dst = os.path.join(dossier, "f%d.bin" % g_)
+            if g_ in BIO_N.values():                   # (L3) table de tuiles de la bio d'un MAX (preparation)
+                shutil.copyfile([b_[3] for b_ in bio_max().values() if b_[1] == g_][0], dst); continue
+            if g_ in FIN_N.values():                   # (L3, pas 4) banque du fichier de fin d'un MAX (emplacement 4)
+                # (22/11) comme Upper MAX (integre_max.fins : banques_hx/f<N> = table du MODELE puis tuiles des decors de la fin) :
+                # les frames FD des decors portent « code + N du modele » (convertit_frames, DECOR_BASE) et les frames du fichier
+                # de fin copie du modele les codes 0..N-1 ; la table seule des decors (21/11) decalait les deux
+                p_ = [q_ for q_, b_ in fin_max().items() if b_[0] == g_][0]
+                tm_ = open(os.path.join(W5, "f%d.bin" % FIN_BANQUE_MODELE[p_]), 'rb').read()
+                open(dst, 'wb').write(tm_ + open(fin_max()[p_][2], 'rb').read())
+                print("fin de $%x : banque f%d = table du modele f%d (%d entrees) + decors de la fin (%d)" % (
+                    p_, g_, FIN_BANQUE_MODELE[p_], len(tm_) // 4, os.path.getsize(fin_max()[p_][2]) // 4)); continue
             if os.path.exists(src) and not os.path.exists(dst): _lien(src, dst)
     # (28/10) banque commune d'Upper (e351) : objets des ecrans d'Upper (CONTINUE, GAME OVER, fins), commutee par le banc
     # (BANC_COMMUN_UPPER=351) quand la base scroll1 du fork vaut 400
@@ -785,18 +931,55 @@ def _bases(b):
     w = []
     for k, v in enumerate(b): w += [0x24030000 | v, 0x3c0200c0, 0xa4430000 | ((-0x100 + 2 * k) & 0xffff)]   # sh v1,$BFFF00+2k
     return w
-def _bases_flag(bases_u, bases_h):
-    """(e26) drapeau « decor d'Upper » ($FE10) -> bases bases_u, sinon bases_h (branchements relatifs internes)"""
-    if not DECORS_UPPER: return _bases(bases_h)
-    w = _test_octet(FLAG_DECOR); i = len(w); w += [0x10600000, 0]
-    w += _bases(bases_u); j = len(w); w += [0x10000000, 0]
-    L = len(w); w += _bases(bases_h)
-    w[i] |= (L - i - 1) & 0xffff; w[j] |= (len(w) - j - 1) & 0xffff
+def _bases_flag(bases_u, bases_h, fam=None, w=None):
+    """(e26) drapeau « decor d'Upper » ($FE10) -> bases bases_u, sinon bases_h (branchements relatifs internes) ;
+    (decors E2) fam = {famille: bases} (plans_vict seulement, voie (c+) ; la voie (A) des groupes de combat est refusee) :
+    decor IMPORTE ($FE10 >= $80, bit 7) ->
+    bases de sa famille ($FE12 = 0 : famille 3, sinon famille 4), posees au debut du tic comme pour tout decor. Le bloc
+    des familles est pose HORS LIGNE, apres l'epilogue du talon (_bases_queue) : les branchements courts du talon gardent
+    leur forme ; cout sur decor d'Upper : un BMI non pris ; decor d'Hyper : rien. w : liste du talon, completee sur place"""
+    if not DECORS_UPPER: out = _bases(bases_h)
+    else:
+        out = _test_octet(FLAG_DECOR); i = len(out); out += [0x10600000, 0]
+        k = len(out)
+        if fam: out += [0x04600000, 0]                                         # bltz (bit 7 de $FE10) -> bloc des familles
+        out += _bases(bases_u); j = len(out); out += [0x10000000, 0]
+        L = len(out); out += _bases(bases_h)
+        out[i] |= (L - i - 1) & 0xffff; out[j] |= (len(out) - j - 1) & 0xffff
+    if w is None:
+        assert not fam, "_bases_flag : bloc des familles sans liste du talon"
+        return out
+    b0 = len(w); w += out
+    if fam and DECORS_UPPER: _BASES_QUEUE.setdefault(id(w), []).append((b0 + k, b0 + len(out), fam))
     return w
+_BASES_QUEUE = {}
+def _bases_queue(w):
+    """(decors E2) pose apres l'epilogue du talon w les blocs des familles de ses _bases_flag ; chacun revient a la fin
+    du groupe qui l'appelle"""
+    for k_, fin_, fam in _BASES_QUEUE.pop(id(w), []):
+        w[k_] |= (len(w) - k_ - 1) & 0xffff
+        w += _test_octet(FLAG_FAMILLE); k4 = len(w); w += [0x14600000, 0]       # bne -> famille 4
+        w += _bases(fam[3]); b_ = len(w); w += [0x10000000, 0]; w[b_] |= (fin_ - b_ - 1) & 0xffff
+        w[k4] |= (len(w) - k4 - 1) & 0xffff
+        w += _bases(fam[4]); b_ = len(w); w += [0x10000000, 0]; w[b_] |= (fin_ - b_ - 1) & 0xffff
+    return w
+def _fam_bases_vict():
+    """(decors E2, voie c+) bases des familles importees pour la 3e branche de plans_vict (None sans DECORS_BASES) :
+    scroll1 de la victoire d'Upper (PLANS_VICT_U, bandeaux et banque commune) + s2 / s3 de la famille. (Relecture D3 :
+    la voie (A), bases posees aussi par plans_auto / plans_vs, est retiree : DECORS_BASES n'accepte que 0 ou ordre.)"""
+    if not DECORS_BASES: return None
+    if DECORS_VICT_MARQUE:              # (24/11) scroll1 of the family, marked : the stage's own scroll1 + Upper's common bank
+        return {f_: (b_[0] | CONT_MARQUE,) + b_[1:] for f_, b_ in DT.BASES_FAM.items()}
+    return {f_: (PLANS_VICT_U[0],) + b_[1:] for f_, b_ in DT.BASES_FAM.items()}
+def _fam_bases_cont():
+    """(28/11, DECORS_CONT_MARQUE) bases of the imported families for Upper's CONTINUE / GAME OVER (scenes 6 / 8) : s1 of the
+    family with the core mark $8000 (as DECORS_VICT_MARQUE), s2 / s3 of the family"""
+    return {f_: (b_[0] | CONT_MARQUE,) + b_[1:] for f_, b_ in DT.BASES_FAM.items()}
 def stub_plans_vict(cible):
     """(e30) ecran de victoire : bases PLANS_VICT_U (decor d'Upper, drapeau $FE10) ou PLANS_VICT_H, puis JSR cible"""
-    w = [0x27bdfff0, 0xffbf0000] + _bases_flag(PLANS_VICT_U, PLANS_VICT_H) + [j_(3, cible), 0x00000000]
-    return w + [0xdfbf0000, 0x27bd0010, 0x03e00008, 0x00000000]
+    w = [0x27bdfff0, 0xffbf0000]; _bases_flag(PLANS_VICT_U, PLANS_VICT_H, _fam_bases_vict(), w); w += [j_(3, cible), 0x00000000]
+    w += [0xdfbf0000, 0x27bd0010, 0x03e00008, 0x00000000]
+    return _bases_queue(w)
 # (e33) TUILES_E1=1 : dessin d'Hyper 0x395930 (commande d'image « emplacement 1 », homologue d'Upper 0x140EE0) : code
 # de tuile + $1000 (banque commune d'Hyper) au lieu de + $1C00 (Upper) ; dans les ecrans d'Upper (Arcade $FE00, scenes
 # 6/8/A : CONTINUE, GAME OVER, fins) -> + $7700 = code d'Upper + $5B00 (plan2.bin prolongee : tuiles d'Upper, comme
@@ -911,8 +1094,9 @@ def x2_liste():
     for l_ in L_[1:]:
         if not l_.strip(): continue
         d_ = dict(zip(k_, l_.split('\t') + [''] * (len(k_) - len(l_.split('\t')))))
-        d_['u'] = int(d_['upper'], 16); d_['hyp'] = d_['cote'].startswith('HYPER')
-        d_['adr'] = int(d_['table_ro9a37'][2:], 16) if d_['hyp'] else d_['u']
+        d_['hyp'] = d_['cote'].startswith('HYPER')
+        d_['adr'] = int(d_['table_ro9a37'][2:], 16) if d_['hyp'] else int(d_['upper'], 16)
+        d_['u'] = d_['adr'] if d_['upper'] == '-' else int(d_['upper'], 16)   # (L3) '-' : table d'Hyper seule
         d_['e'] = int(d_['e']); d_['n0'] = int(d_['n0']); d_['R'] = int(d_['rangs'])
         d_['sites'] = [int(s_, 16) for s_ in d_['sites_temoins'].split()]
         lr_ = d_['lecteurs_a_rediriger']; d_['tous'] = not lr_.startswith('listes:')
@@ -921,6 +1105,18 @@ def x2_liste():
         d_['hyper'] = [int(s_, 16) for s_ in lr_[6:].split(',')] if lr_.startswith('hyper:') else []
         if d_['lot'] == 'E' and not _MAX: continue
         if d_['lot'] == 'AC' and not APRES_COMBAT: continue   # (apres_combat) T_61B600 : sans l'interrupteur, lecteur non copie
+        # (L3, M1) lot G = tables de SAUTS prolongees a la source (base MAX : decale le code traduit) : MAX_ZONES=1 seulement
+        if d_['lot'] == 'G' and not MAX_ZONES: continue
+        # (L3, M2) lot F = tables rel16 recopiees EN T4 (zone 68K directe) avec leurs blocs MAX : MAX_ARCADE=1 seulement
+        if d_['lot'] == 'F' and not MAX_ARCADE: continue
+        # (L3, pas 4) lot F4 = tables de la FIN des MAX (lot F) : MAX_FINS=1 seulement
+        if d_['lot'] == 'F4' and not MAX_FINS: continue
+        # (L3, pas 4) valeur « A fin=B » d'une colonne v26.. : B avec MAX_FINS=1, A sinon (A = valeur du pas 2-3, inchangee)
+        for c_ in ('v26', 'v27', 'v2D', 'v2E'):
+            if ' fin=' in d_[c_]: d_[c_] = d_[c_].split(' fin=', 1)[1 if MAX_FINS else 0]
+        # (L3, pas 4) « A pal=B » des colonnes genre / valeurs : B avec MAX_FINS_PAL=1 (sous-types d'amorce), A sinon
+        for c_ in ('genre', 'valeurs'):
+            if ' pal=' in d_[c_]: d_[c_] = d_[c_].split(' pal=', 1)[1 if MAX_FINS_PAL else 0]
         if not d_['tous']: d_['sites'] = [int(s_, 16) for s_ in lr_[7:].split(',')]
         d_['consts'] = [tuple([c_.split(':')[0]] + [int(v_, 16) for v_ in c_.split(':')[1:]])
                         for c_ in d_['constantes'].split() if ':' in c_ and not c_.startswith('garde:')]
@@ -931,6 +1127,154 @@ def x2_liste():
     lotd_ = [d_ for d_ in out_ if d_['genre'] == 'lignes32']
     assert not any(d_ in sauf_ for d_ in lotd_) or all(d_ in sauf_ for d_ in lotd_), "X2_SAUF : lot D indivisible"
     return [d_ for d_ in out_ if d_ not in sauf_]
+
+X2_ZONE = {}                                         # (L3, M2) adresse T4 -> contenu (ordre PS2) des tables du lot F
+def x2_prep_sym(n):
+    """(L3) symbole de la preparation MAX (MAX_PREP/symboles.json : adresses etiquetees $01 de T4 / T5)"""
+    if 'S' not in X2_PREP: X2_PREP['S'] = json.load(open(os.path.join(os.environ['MAX_PREP'], 'symboles.json'), encoding='utf-8'))['symboles']
+    assert n in X2_PREP['S'], 'symbole MAX absent : %s' % n
+    return X2_PREP['S'][n]
+X2_PREP = {}
+def x2_dialogues(cv_):
+    """(L3, pas 3) dialogues de l'Arcade des MAX (session MAX, converti/dialogues/dialogues_upper_max.s) : {n : octets} des
+    repliques DLG_R (n global 1-based, octets tels quels, ordre PS2) et des scenarios DLG_S (mots -> ordre PS2), et les choix
+    0x61B580 / 0x61B600 [(table, r, id) : n° de scenario] (r = ($13E - 8) / 2 ; 0x61B600 rangee 2 = 0x61B650, scene du
+    combat secret) ; lecture reprise d'integre_max.donnees() d'Upper MAX"""
+    import re as re_
+    t_ = open(os.path.join(cv_, 'dialogues', 'dialogues_upper_max.s'), encoding='latin-1').read(); R_, S_ = {}, {}
+    for m_ in re_.finditer(r"^DLG_R(\d+):[^\n]*\n((?:\s+dc\.b[^\n]*\n)+)", t_, re_.M):
+        b_ = bytearray()
+        for l_ in m_.group(2).strip().split("\n"):
+            for tok_ in re_.findall(r'"[^"]*"|\$[0-9A-Fa-f]+|\b\d+\b', l_.split("dc.b", 1)[1]):
+                b_ += tok_[1:-1].encode("latin-1") if tok_.startswith('"') else bytes([int(tok_[1:], 16) if tok_.startswith('$') else int(tok_)])
+        R_[int(m_.group(1))] = bytes(b_)
+    for m_ in re_.finditer(r"^DLG_S(\d+):[^\n]*\n\s+dc\.w\s+([^\n;]+)", t_, re_.M):
+        ws_ = [int(x_.strip()[1:], 16) if x_.strip().startswith('$') else int(x_) for x_ in m_.group(2).split(',')]
+        S_[int(m_.group(1))] = struct.pack('<%dH' % len(ws_), *ws_)
+    C_ = {(int(t2_, 16), (int(c_) - 8) // 2, int(i_, 16)): int(v_) for t2_, c_, i_, v_ in
+          re_.findall(r"; +0x(61B580|61B600)\[\((\d+) - 8\) / 2 \* 40 \+ \$([0-9A-F]{2})\] = (\d+)", t_)}
+    return R_, S_, C_
+def x2_prologue(cv_):
+    """(L3, pas 3) pages du prologue des MAX (converti/prologue_max.s : pages PM_k, listes PROLOGUE_MAX_<id> 1-based dans la
+    reserve, dernier | $80) : pages des persos de X2_VALEURS numerotees a la suite des 116 d'Upper (entrees 116+ de 0x681FD2,
+    pages 117+ ; n° sur 7 bits : 127 au plus) -> ({entree : octets}, {id : liste d'octets terminee par 0})"""
+    import re as re_
+    t_ = open(os.path.join(cv_, 'prologue_max.s'), encoding='latin-1').read()
+    pm_ = {int(m_.group(1)): bytes(int(x_.strip()[1:], 16) for x_ in m_.group(2).split(','))
+           for m_ in re_.finditer(r"^PM_(\d+):[^\n]*\n\s*dc\.b\s+([^\n;]+)", t_, re_.M)}
+    pages_, listes_, n_ = {}, {}, 116
+    for p_ in X2_VALEURS:
+        m_ = re_.search(r"PROLOGUE_MAX_%02x:[^\n]*\n\s*dc\.b\s+([^\n;]+)" % p_, t_)
+        l_ = [int(x_.strip()[1:], 16) for x_ in m_.group(1).split(',')]
+        assert l_[-1] & 0x80 and not any(x_ & 0x80 for x_ in l_[:-1]), 'prologue $%x : liste %s' % (p_, l_)
+        out_ = []
+        for x_ in l_:
+            pages_[n_] = pm_[(x_ & 0x7F) - 1]; out_.append(n_ + 1); n_ += 1
+        assert n_ <= 127, 'prologue : plus de 127 pages (n° sur 7 bits)'
+        out_[-1] |= 0x80; listes_[p_] = bytes(out_) + b'\x00'
+    return pages_, listes_
+def x2_selpal(cv_, p_):
+    """(L3, pas 2) palettes de SELECTION / CARTE d'un MAX (6 couleurs x 4 palettes de 32 o, ordre PS2) : meme calcul que le
+    bloc SELPAL de portraits() (integre_max_ro9.py, L2 ; Upper MAX : talon_selpal) ; portraits_palettes.bin (reordonne si les
+    attributs sont « directs ») et variantes de la session MAX par couleur"""
+    d_ = os.path.join(cv_, 'pl%02x' % p_)
+    pj_ = json.load(open(os.path.join(d_, 'portraits.json'), encoding='utf-8')); src_ = open(os.path.join(d_, 'portraits_palettes.bin'), 'rb').read()
+    var_ = pj_.get('128x224', {}).get('variantes', {}); mp_ = var_.get('palette_du_fichier_vers_r')
+    rdir_ = bool(mp_) and 'direct' in var_.get('attributs', '')
+    if rdir_:
+        n_ = len(mp_); f0_ = min(int(f) for f in mp_); s2_ = bytearray(len(src_))
+        for f_, r_ in mp_.items(): s2_[32 * r_:32 * r_ + 32] = src_[32 * int(f_):32 * int(f_) + 32]
+        for k_ in range(f0_): s2_[32 * (n_ + k_):32 * (n_ + k_) + 32] = src_[32 * k_:32 * k_ + 32]
+        src_ = bytes(s2_)
+    cible_ = lambda f_, r_: r_ if rdir_ else int(f_)
+    assert mp_ and all(cible_(f, r) < 4 for f, r in mp_.items()), 'palettes de selection $%x : variantes absentes' % p_
+    vv_ = open(os.path.join(d_, 'portraits_palettes_variantes.bin'), 'rb').read(); out_ = b''
+    for v_ in range(6):
+        q_ = bytearray(src_[:0x80])
+        for f_, r_ in mp_.items(): q_[32 * cible_(f_, r_):32 * cible_(f_, r_) + 32] = vv_[32 * (4 * v_ + r_):32 * (4 * v_ + r_) + 32]
+        out_ += bytes(q_)
+    return out_
+def x2_blocs_max(u, lit, h):
+    """(L3, pas 2, MAX_ARCADE) blocs MAX d'une table « dec » recopiee par X2 : {id : octets}, poses a la suite du corps.
+    Citations de victoire (Upper 0x67E2A0) : bloc converti de la session MAX (converti/plNN/citations_upper.bin), tel quel.
+    Parcours de l'Arcade (Upper 0x978D1C : 16 rangees de 10 ids ; place 4 = adversaire fixe, 8 = rival, 9 = boss) : rangee 0 =
+    tirage releve sur PSP (session MAX, converti/arcade/parcours_max.json ; le combat secret, Balrog, en est retire), rangees
+    1-15 = celles de Ryu avec les places fixes du perso MAX (rangee() d'Upper MAX, integre_max.py, reprise)"""
+    cv_ = os.path.join(os.path.dirname(os.environ.get('MAX_CACHE', '').rstrip('/')), 'converti')
+    if MAX_ARCADE and u == 0x67E2A0:                  # citations de victoire : bloc de la session MAX (8 repliques, ordre PS2)
+        out_ = {}
+        for p_ in X2_VALEURS:
+            b_ = open(os.path.join(cv_, 'pl%02x' % p_, 'citations_upper.bin'), 'rb').read()
+            assert struct.unpack_from('<H', b_, 0)[0] == 18, 'citations $%x : bloc inattendu' % p_
+            out_[p_] = b_
+        return out_
+    if MAX_ARCADE and u == 0x966740:                  # « WINNER:<nom> » vertical : animations 48 + rang (Eagle, Maki, Yun, Ingrid)
+        import re as re_
+        t_ = open(os.path.join(cv_, 'winner_noms', 'winner_noms_max.s'), encoding='utf-8').read(); out_ = {}
+        for rang_, p_ in enumerate((0x26, 0x27, 0x2D, 0x2E)):
+            if p_ not in X2_VALEURS: continue
+            m_ = re_.search(r"^MAXWIN_PAS_%02X:.*\n\s+dc\.w\s+\$([0-9A-Fa-f]{4}),\s*\$([0-9A-Fa-f]{4})" % p_, t_, re_.M)
+            out_[48 + rang_] = struct.pack('<HHI', int(m_.group(1), 16), int(m_.group(2), 16), x2_prep_sym('MAXWIN_%02X' % p_))
+        return out_
+    if MAX_FINS and u == 0x68DC72:                    # (L3, pas 4) textes de fin : blocs de la preparation (fins_max.json,
+        # fins_integration.bloc_texte : « [x] texte 0 » x 2, ordre PS2), entrees texte0 + k (numerotation de la preparation)
+        fj_ = json.load(open(os.path.join(os.environ['MAX_PREP'], 'fins_max.json'), encoding='utf-8'))
+        return {v_['texte0'] + k_: bytes.fromhex(t_) for v_ in fj_.values() if v_.get('script') for k_, t_ in enumerate(v_['textes'])}
+    if MAX_FINS and u == 0x960180:                    # (L3, pas 4) decors de fin de classe $48 : comme integre_max.fins() d'Upper
+        # MAX : pas de 8 o (12 si bit 7) recopies du bloc externe assemble (decor_fin_<perso>.s) jusqu'au pas qui boucle ou
+        # s'arrete (bits 7 / 6), ordre PS2 ; n° d'entree = nd_81522 de fins_max.json ; persos de X2_VALEURS seulement
+        import re as re_, glob as gl_
+        fj_ = json.load(open(os.path.join(os.environ['MAX_PREP'], 'fins_max.json'), encoding='utf-8'))
+        nd_ = {}
+        for p_, v_ in fj_.items():
+            if int(p_, 16) in X2_VALEURS: nd_.update({n_: tuple(kl_) for n_, kl_ in v_.get('nd_81522', {}).items()})
+        sy_, bl_ = {}, {}
+        for lst_ in gl_.glob(os.path.join(os.environ['MAX_PREP'], 'blocs', 'bloc_*.lst')):
+            org_ = int(re_.search(r"bloc_([0-9a-f]+)\.lst", lst_).group(1), 16); dans_ = False
+            for l_ in open(lst_, errors='replace'):
+                if l_.startswith("Symbols by name"): dans_ = True; continue
+                if l_.startswith("Symbols by value"): break
+                m_ = re_.match(r"^(P8_\w+)\s+A:([0-9A-Fa-f]{8})", l_) if dans_ else None
+                if m_: sy_[m_.group(1)] = (int(m_.group(2), 16), org_)
+            bl_[org_] = open(os.path.join(os.environ['MAX_PREP'], 'blocs', 'ext_%x.bin' % org_), 'rb').read()
+        out_ = {}
+        for n_, (k_, lab_) in sorted(nd_.items(), key=lambda x_: x_[1]):
+            a_, org_ = sy_[lab_]; b_ = bl_[org_]; o_ = a_ - org_; pas_ = bytearray()
+            while True:
+                fl_ = b_[o_]; t_ = 12 if fl_ & 0x80 else 8
+                pas_ += b_[o_:o_ + t_]; o_ += t_
+                if fl_ & 0xC0: break
+                assert len(pas_) < 0x400, 'decor %s : pas sans fin' % lab_
+            out_[k_] = bytes(x_ for i_ in range(0, len(pas_), 2) for x_ in (pas_[i_ + 1], pas_[i_]))
+            print("decor de fin %s = entree %d de 0x960180 (%s, %d pas)" % (n_, k_, lab_, len(pas_) // 8))
+        return out_
+    if MAX_ARCADE and u in (0x683C28, 0x970F40):      # repliques (n global 1-based -> entree n - 1) et scenarios (n -> entree n)
+        R_, S_, _ = x2_dialogues(cv_)
+        return {n_ - 1: b_ for n_, b_ in R_.items()} if u == 0x683C28 else dict(S_)
+    if MAX_ARCADE and u == 0x7251A0:                  # palettes des portraits de la carte et de la selection (6 x 128 o)
+        return {p_: x2_selpal(cv_, p_) for p_ in X2_VALEURS}
+    if MAX_ARCADE and u == 0x681FD2: return x2_prologue(cv_)[0]   # pages du prologue
+    if MAX_ARCADE and u == 0x960090: return x2_prologue(cv_)[1]   # listes de pages par perso
+    if not (MAX_ARCADE and u == 0x978D1C): return {}
+    pj_ = json.load(open(os.path.join(cv_, 'arcade', 'parcours_max.json'), encoding='utf-8'))
+    ry_ = [bytes(lit(h + 10 * k_, 10)) for k_ in range(16)]
+    assert ry_[0][9] == 0x0A and all(len(set(r_)) == 10 for r_ in ry_), 'parcours : rangees de Ryu inattendues'
+    out_ = {}
+    for cle_, d_ in pj_.items():
+        p_ = int(cle_.split('$')[1], 16)
+        if p_ not in X2_VALEURS: continue
+        r5_, r9_ = (int(d_[k_].split()[0], 16) for k_ in ('rang5', 'rang9'))
+        sec_ = int(d_['combat_secret'].split()[0], 16) if 'combat_secret' in d_ else None
+        rel_ = [int(x_, 16) for x_ in d_['releve_psp'] if int(x_, 16) != sec_][:10]
+        def rangee_(base_):
+            r_ = list(base_)
+            for k_, v_ in ((4, r5_), (8, r9_), (9, 0x0A)):
+                if v_ in r_ and r_.index(v_) != k_: r_[r_.index(v_)] = r_[k_]
+                r_[k_] = v_
+            assert len(set(r_)) == 10 and r_[9] == 0x0A and not set(r_) & {0x26, 0x27, 0x2D, 0x2E}, 'parcours $%x : %s' % (p_, r_)
+            return bytes(r_)
+        out_[p_] = rangee_(rel_) + b''.join(rangee_(ry_[k_]) for k_ in range(1, 16))
+    return out_
 
 def x2_entree(lit, e, i, val=None):
     """entree i (0-47) d'une rangee prolongee ; lit(k, n) : octets a partir de la base de la rangee ; val : octets MAX"""
@@ -991,7 +1335,37 @@ def fins_images_table(blob, x2nv):
         while (GRF_X + len(blob)) & 3 != p & 3: blob += b'\0'
         a = GRF_X + len(blob); blob += bu
         for r2 in cop[p]: struct.pack_into('<I', blob, t - GRF_X + r2 + 4, a)
+    if MAX_FINS: fins_images_poses_max(blob, t, off2)
     return t, "FINS_IMAGES : copie %x de la table X2 %x (%x o) : %d enregistrements -> images d'Hyper egales, %d -> %d images d'Upper copiees ; fin %x" % (t, x2nv, lg, n_eg, n_cop, len(cop), GRF_X + len(blob))
+def fins_images_poses_max(blob, t, off2):
+    """(L3, pas 4, 22/11) MAX_FINS=1 : pose finale du générique des MAX de X2_VALEURS (Upper MAX : integre_max.pose_generique,
+    0x674C00 + 3012, rang = id, listes $E et $F) dans la COPIE FINS_IMAGES (celle que lit le module des fins) ; la frame
+    FDxx_n (codes de l'emplacement 4) est recopiée dans le bloc de données avec les codes de l'emplacement 1 (places fixes de
+    plan2 : plan_commun_max.pose_place, tuiles posées par fait_gfx_max) ; ses positions restent celles de la préparation (T5)"""
+    import re as re_, glob as gl_
+    sys.path.insert(0, os.path.join(G, 'max')); import plan_commun_max as PC_
+    PO_ = PC_.poses_generique(os.path.join(os.path.dirname(os.path.abspath(os.environ['MAX_CACHE'])), 'converti'), os.path.join(os.environ['MAX_PREP'], 'blocs'))
+    sy_ = {}
+    for lst_ in gl_.glob(os.path.join(os.environ['MAX_PREP'], 'blocs', 'bloc_*.lst')):
+        dans_ = False
+        for l_ in open(lst_, errors='replace'):
+            if l_.startswith("Symbols by name"): dans_ = True; continue
+            if l_.startswith("Symbols by value"): break
+            m_ = re_.match(r"^(\w+)\s+A:([0-9A-Fa-f]{8})", l_) if dans_ else None
+            if m_: sy_[m_.group(1)] = int(m_.group(2), 16)
+    lignes_ = sorted(set(off2[k_] for k_ in (14, 15)))
+    for k_ in lignes_:                                   # rangées prolongées a X2_N entrées (sinon l'entrée $26 tomberait ailleurs)
+        assert k_ and sorted(set(v_ for v_ in off2 if v_ > k_))[:1] in ([k_ + 8 * X2_N], []), "FINS_IMAGES : rangée $%x non prolongée" % k_
+    for rang_, po_ in sorted(PO_.items()):
+        if rang_ not in X2_VALEURS: continue
+        assert po_['pos'] in sy_, 'positions %s absentes des blocs de la préparation' % po_['pos']
+        while (GRF_X + len(blob)) & 3: blob += b'\0'
+        a_ = GRF_X + len(blob); n_ = len(po_['codes'])
+        blob += struct.pack('<4HI', *po_['en_tete'], sy_[po_['pos']])
+        for j_, (c_, at_) in enumerate(zip(po_['codes'], po_['attrs'])): blob += struct.pack('<2H', PC_.pose_place(rang_, j_) - PC_.POSE_DELTA, at_)
+        for k_ in lignes_: blob[t - GRF_X + k_ + 8 * rang_:t - GRF_X + k_ + 8 * rang_ + 8] = po_['pas'] + struct.pack('<I', a_)
+        print("FINS_IMAGES : pose finale du générique $%x (%s, %d tuiles, emplacement 1 $%X-) -> frame recopiée %x, rangées %s" % (
+            rang_, po_['frame'], n_, PC_.pose_place(rang_, 0), a_, ', '.join('+%x' % k_ for k_ in lignes_)))
 # (fins_restes, 16/11) GENERIQUE_BUDGET=1 : budget de sprites des lignes du GENERIQUE (commandes 3 et 5 du 3e interpreteur
 # de dessin, objets du reservoir $FFD000). Hyper (corps 0x39DD00) RESERVE $C0 sprites par objet (CMPI.W #$C0,D7 ; BCS ;
 # ADDI.W #-$C0,D7) ; Upper (corps 0x1492B0) n'exige qu'un budget positif et decompte UN sprite par lettre (TST.W D7 ; BLE ;
@@ -1131,11 +1505,21 @@ def stub_port_vict(cible):
     w += [0xdfbf00b8, 0x27bd00c0, 0x03e00008, 0x00000000]
     w[i_] |= (L - i_ - 1) & 0xffff
     return w
+def plans_scene_u():
+    """(decors jalon B, core patch 0037) bases of the CONTINUE / GAME OVER scenes after a match on a stage of Upper or an
+    imported one ($FE10 != 0 : the scene keeps the combat stage) : PLANS_UPPER ; with DECORS_LISTE, scroll2 / scroll3 take
+    the alias values of PLANS_DECOR_U (same tiles) so that the core rule gives them the family bases after a match on an
+    imported stage ; scroll1 stays $400 (Upper's common bank of the CONTINUE objects, patch 0015). Not the ending (scene A :
+    its own Upper stage, plain PLANS_UPPER)."""
+    return (PLANS_UPPER[0],) + PLANS_DECOR_U[1:] if DECORS_LISTE else PLANS_UPPER
 def stub_plans_scene(cible, restaure=False, bases=None, efface=(), masque_s1=False, masque_sortie=False):
     """scenes 6/8/A d'Upper (CONTINUE, GAME OVER, fin) : plans d'Upper, JSR cible, puis si la scene est quittee vers
     A5+4 = 0 (continue accepte -> selection d'Hyper) ou $C (sortie -> titre d'Hyper) : plans d'Hyper. Aucun talon sur
     les scenes 0 et C d'Hyper : le VERSUS garde exactement son minutage."""
-    w = [0x27bdfff0, 0xffbf0000] + (_bases_flag(PLANS_UPPER, bases) if bases else _bases(PLANS_UPPER)) + (_copie_mot(0x174, 0x100) if restaure and not DECOR_FIN_UNE else [])
+    w = [0x27bdfff0, 0xffbf0000]
+    if bases and DECORS_CONT_MARQUE: _bases_flag(plans_scene_u(), bases, _fam_bases_cont(), w)   # (28/11) out-of-line family block
+    else: w += _bases_flag(plans_scene_u(), bases) if bases else _bases(PLANS_UPPER)
+    w += _copie_mot(0x174, 0x100) if restaure and not DECOR_FIN_UNE else []
     # (e33) DECOR_FIN_UNE=1 : $100 = $174 seulement a la 1re image de la scene (A5+8 = 0) : la fin d'Upper change elle-meme
     # $100 (fin de Zangief : $14 -> $20 au generique) ; recopie a chaque image -> $100 revenait a $14 8 images apres la
     # creation des objets du decor $20 -> classes de decor sur la table du decor $14 (plantages 10 x3 pc $95B24/$A1DA2, 15 Z3)
@@ -1180,7 +1564,7 @@ def stub_plans_scene(cible, restaure=False, bases=None, efface=(), masque_s1=Fal
     Lf = len(w); w += [0xdfbf0000, 0x27bd0010, 0x03e00008, 0x00000000]
     if jc is not None: w[jc] |= (Lf - jc - 1) & 0xffff
     for i, L in ((i1, Lh), (i2, Lc), (j1, Lf)): w[i] |= (L - i - 1) & 0xffff
-    return w
+    return _bases_queue(w)                               # (28/11) DECORS_CONT_MARQUE : family block after the epilogue
 
 # (31/10, retour 3 de l'utilisateur : portraits de l'intermede entiers, sur le decor, restes pendant la 1re manche)
 TYPE14 = os.environ.get("TYPE14", "1") == "1"
@@ -1255,11 +1639,11 @@ def stub_plans_auto(couches=0):
         w += _bases(PLANS_UPPER); ju = len(w); w += [0x10000000, 0]                                    # -> fin
         LH = len(w)
         br_ += [(ia, Lb), (ib, Lb), (ie_, Lb), (ic, LH), (idd, LH)]
-    w += _bases_flag(PLANS_DECOR_U, PLANS_HYPER); j1 = len(w); w += [0x10000000, 0]                # -> fin
+    _bases_flag(PLANS_DECOR_U, PLANS_HYPER, None, w); j1 = len(w); w += [0x10000000, 0]                # -> fin
     L1 = len(w)
     w += forme_cmpi_w(0x0008, 4) + [0x3c037000, 0x8c631150]; i2 = len(w); w += [0x14600000, 0]   # bne RES -> Lu (!= 4)
     w += forme_cmpi_w(0x000C, 4) + [0x3c037000, 0x8c631158]; i3 = len(w); w += [0x04600000, 0]   # bltz C -> Lu (< 4)
-    w += _bases_flag(PLANS_DECOR_U, PLANS_HYPER); j2 = len(w); w += [0x10000000, 0]
+    _bases_flag(PLANS_DECOR_U, PLANS_HYPER, None, w); j2 = len(w); w += [0x10000000, 0]
     Lu = len(w)
     if FLASH_SEL:   # (e40) image de l'init (A5+8 = 0) : bases d'Hyper gardees (voir plus bas, scrolls masques)
         w += forme_cmpi_w(0x0008, 0) + [0x3c037000, 0x8c631150]; ib_ = len(w); w += [0x14600000, 0]   # bne -> Upper
@@ -1297,7 +1681,7 @@ def stub_plans_auto(couches=0):
     for i, L in ((i1, L1), (i2, Lu), (i3, Lu), (j1, Lf), (j2, Lf)): w[i] |= (L - i - 1) & 0xffff
     for i, L in br_: w[i] |= (L - i - 1) & 0xffff
     if INTERMEDE_PLANS: w[ju] |= (Lf - ju - 1) & 0xffff
-    return w
+    return _bases_queue(w)
 
 # (28/10, ossature des decors, etape 1) D4_REPLI=1 : le decor demande en numerotation unique (regle D4 : Upper $00-$4E,
 # SFA2 $50-$72, SFA1 $A0-$B8) n'existant pas encore dans ro9a, repli sur le decor d'Hyper de la MEME famille
@@ -1315,17 +1699,28 @@ def stub_decor(cible, decor=4):
             w += forme_cmpi_w(0x100, 0x50) + [0x3c037000, 0x8c631158]; bu.append(len(w)); w += [0x04600000, 0x00000000]
             continue
         w += forme_cmpi_w(0x100, v) + [0x3c037000, 0x8c631150]; bu.append(len(w)); w += [0x10600000, 0x00000000]   # beq -> Lu
+    # (P4, 24/11, relecture E3) DECORS_D4 : the test of the activated stage takes the slot of the fallback's « CMPI.W #$50 ;
+    # BCS » that never branches after DECORS_UPPER=tous (every $100 < $50 went to Lu) : CMPI.W #v,$100(A5) ; BEQ instead,
+    # same length, same cycles not taken (16 + 8) : the fallback path keeps the cycles of the build without D4 ; the dead
+    # « pose 4 » block stays in place. One slot : one activated stage (E4 : a table per stage).
+    mort = DECORS_D4 and DECORS_UPPER == ['tous'] and D4_REPLI
+    assert not DECORS_D4 or (mort and len(DECORS_LISTE) == 1), "DECORS_D4 : vs_decor keeps the native cycles with DECORS_UPPER=tous, D4_REPLI=1 and ONE activated stage (E4 : a table per stage)"
+    bi = []
     w += _pose_octet(FLAG_DECOR, 0)
     if D4_REPLI:
         sets = []
         for borne, v in ((0x50, 4), (0xA0, 2)):
+            if mort and borne == 0x50:                  # dead slot -> test of the activated stage (BEQ -> its block)
+                w += forme_cmpi_w(0x100, DECORS_LISTE[0]) + [0x3c037000, 0x8c631150]; bi.append((len(w), DECORS_LISTE[0])); w += [0x10600000, 0x00000000]
+                sets.append((None, v)); continue
             w += forme_cmpi_w(0x100, borne) + [0x3c037000, 0x8c631158]; sets.append((len(w), v)); w += [0x04600000, 0x00000000]   # BCS -> pose v
         w += [0x24030000, 0x3c027000, 0x8c421114, 0xa4430100]; fins = [len(w)]; w += [0x10000000, 0x00000000]   # SFA1 -> 0
         poses = []
         for i, v in sets:
             poses.append((i, len(w))); w += [0x24030000 | v, 0x3c027000, 0x8c421114, 0xa4430100]; fins.append(len(w)); w += [0x10000000, 0x00000000]
         L = len(w)
-        for i, l in poses: w[i] |= (l - i - 1) & 0xffff
+        for i, l in poses:
+            if i is not None: w[i] |= (l - i - 1) & 0xffff
         for i in fins: w[i] |= (L - i - 1) & 0xffff
         w += [0x00000000]
     else:
@@ -1334,9 +1729,14 @@ def stub_decor(cible, decor=4):
         w += [0x24030000 | decor, 0x3c027000, 0x8c421114, 0xa4430100, 0x00000000]   # MOVE.W #decor,$100(A5)
     if bu:
         jr = len(w); w += [0x10000000, 0x00000000]                                       # -> suite
+        sauts_ = [jr]
+        # (DECORS_D4, 23/11, fin 08_Z2) blocks of the activated imported stages placed BEFORE Lu : the path of an Upper stage
+        # (BCS -> Lu, flag 1, falls into the common tail) is exactly the one without DECORS_D4 ; placed after Lu they cost
+        # a BRA.B (+10 cycles at every Arcade match entry on an Upper stage) that shifted the final fight of ending 08_Z2
+        if bi: _d4_poses(w, bi, sauts_)
         Lu = len(w); w += _pose_octet(FLAG_DECOR, 1)
         for i in bu: w[i] |= (Lu - i - 1) & 0xffff
-        w[jr] |= (len(w) - jr - 1) & 0xffff
+        for i in sauts_: w[i] |= (len(w) - i - 1) & 0xffff
     # entree en combat : en-tetes ($0000-$0003) des 7 emplacements d'objets $5000-$5C00 (moteur 0x3A45F0 / Upper
     # 0x1196E0) remis a zero : les objets texte d'Upper des ecrans Arcade y laissaient leur type (1), et le combat
     # d'Hyper reutilise l'emplacement $5C00 (pointeur $0156) en n'ecrivant que $0000-$0001 -> objet texte fantome
@@ -1383,16 +1783,113 @@ ZONE_DECORS = os.environ.get("ZONE_DECORS", "1" if OBJETS_DECOR else "0") == "1"
 ZONE_OBJETS = tuple(int(x, 16) for x in os.environ.get("ZONE_OBJETS", "950ce0-99ff00").split('-'))
 ZONE_CORPS = (0x4E8000, 0x5D4000)                    # T1b apres la tete (fenetre $FE0000) ; $5D4000 = tranche d'Hyper
 ZONE_TAG = 0x01000000
+# (L3, pas 4, 22/11) copie « zone:dec » (decors de fin de classe $48 : 0x960180 et les decors des MAX, MAX_FINS=1) a une place
+# FIXE quelle que soit la recette : les 4 derniers Ko de la fenetre des DONNEES du bloc de la greffe, JUSTE SOUS la fenetre
+# des decors (PS2 $FDF000 = 68K $4D7000), dans le remplissage de zeros que le bloc met de toute facon jusqu'a $FE0000 : la
+# fin du bloc, donc les plages et l'arbre du talon CONV, ne bougent pas (essai en $4E7000 : borne haute $FE21A8 -> $FEFD90).
+# Elle doit rester SOUS le debut des plages du talon CONV ($5AF140) : le LEA redirige (copie d'Upper 0x1E3DC8) y met une
+# adresse 68K NON etiquetee dont les pointeurs de pas, relus par CONV_A0, sortent par « < lo » (88 cycles) comme l'original.
+# Le bloc (X2, FINS_IMAGES, lot des decors) doit finir avant (assertion). re/allocations.tsv
+ZONE_DEC_FIN, ZONE_DEC_FIN_MAX = 0x4D7000, 0x4D8000
+ZONE_DEC_COPIE = []
 # (L2, l2_max_greffe CONCEPTION §4.2, §6.1) MAX_ZONES=1 : « base MAX » du pilote avec MAX (sfa3hamhsfa). Zones T4
 # $710000-$7FFFFF (donnees, IA) et T5 $810000-$8FFFFF (frames, portraits) des persos MAX declarees au traducteur comme
-# ZONES 68K DIRECTES (etiquette ZONE_TAG, comme le corps des decors) : RETAG24 les connait, ce qui deplace le code traduit
-# (base MAX distincte de ro9a39, decision D7). Rien n'y est pose ici (integre_max_ro9.py, MAX=1). =0 : ro9a39 a l'octet.
+# ZONES 68K DIRECTES (etiquette ZONE_TAG, comme le corps des decors) : RETAG24 les connait (L2 : 2 plages de plus, code
+# decale ; L3 : zone jointe, voir ci-dessous). Rien n'y est pose ici (integre_max_ro9.py, MAX=1). =0 : ro9a41 a l'octet.
 MAX_ZONES = os.environ.get("MAX_ZONES", "0") == "1"
-ZONES_MAX = ((0x710000, 0x800000), (0x810000, 0x900000))
+# (L3, pas 0, decision D1 a) T4 et T5 declarees comme UNE zone $710000-$940000 : collee a la plage convertie $940000-$B94000,
+# elle ne fait que deplacer une borne de RETAG24 (5 plages comme ro9a41, CMPI.L #$00940000 -> #$00710000, meme taille, meme
+# cout) ; $800000-$80FFFF (E/S) et $900000-$93FFFF (memoire video) y entrent sans effet : une valeur etiquetee y est deja
+# une adresse 68K. T4 / T5 gardent leurs adresses, leurs fichiers ext_*.bin et leurs fenetres (FEN_68K, TROUS du paquet).
+ZONES_MAX = ((0x710000, 0x940000),)
+# (L3, pas 4, 22/11, decision de l'utilisateur du 21/11 « voie (b) ») MAX_FINS_PAL=1 : palette du joueur (couleur du bouton) pour
+# les acteurs de fin « perso MAX lui-meme » (drapeau +4 bit 0 de l'enregistrement) par des SOUS-TYPES D'AMORCE de la classe $4B
+# reserves aux MAX ($58-$5F, un par sous-type natif marque dans les fins des 4 MAX : AMORCES_4B) : T_de9700 prolongee de 88 a
+# 96 entrees (x2_tables.tsv, variante « pal= ») et 8 tremplins de plus, poses APRES les autres (numeros inchanges) ; Upper MAX
+# fait ce geste par un JSR sur le generateur d'acteurs (chemin commun aux natifs : interdit ici). Base MAX changee (code
+# decale) : exige MAX_ZONES=1 ; =0 : base MAX d'avant a l'octet. Le geste et la reecriture des enregistrements :
+# integre_max_ro9.py (MAX_FINS=1)
+MAX_FINS_PAL = os.environ.get("MAX_FINS_PAL", "0") == "1"
+assert not MAX_FINS_PAL or MAX_ZONES, "MAX_FINS_PAL=1 exige MAX_ZONES=1"
+AMORCES_4B = (0x00, 0x01, 0x03, 0x1C, 0x30, 0x52, 0x54, 0x56)   # sous-type d'amorce $58 + k -> sous-type natif AMORCES_4B[k]
+# (L3, l3_max_greffe CONCEPTION §3.1 et §12.1, M1) TREMPLINS du lot G : un talon MIPS INERTE par entree MAX des tables de
+# sauts prolongees (x2_tables.tsv, genre code:N, valeur @NOM) : « MOVE.B #k,$FF7FFE ; RTS » une fois traduit (octet de
+# diagnostic de la zone laissee aux MAX, k = numero du tremplin). Aucun natif ne l'atteint (index MAX seulement). Plus
+# tard, integre_max_ro9.py ecrit sur ses 6 premiers octets « JMP routine_MAX.L » ; non rempli, il reste inerte. Places pour
+# les 4 MAX (Eagle $26, Maki $27, Yun $2D, Ingrid $2E) fixees une fois (base MAX). Sans MAX_ZONES=1 : aucun.
+TREMPLIN = 'tremplin_%s'
+TREMPLIN_OCTET = 0xFFFE                              # $FF7FFE (A5 = $FF8000)
+def tremplins():
+    if not (MAX_ZONES and os.environ.get("X2_TABLES", "0") == "1"): return []
+    return [TREMPLIN % n_ for n_ in ['COND40'] + ['CONTRE_%d' % k_ for k_ in range(11, 15)] + ['ACT4B_%02X' % k_ for k_ in range(0x52, 0x58)]
+            + ['ACT49_2D', 'ACT49_2E', 'ACT4F_19']
+            + (['ACT4B_%02X' % (0x58 + k_) for k_ in range(len(AMORCES_4B))] if MAX_FINS_PAL else [])]
+def stub_tremplin(k):
+    return _pose_octet(TREMPLIN_OCTET, k) + [0x03e00008, 0x00000000]   # ... ; jr ra ; nop
+# (decors E2, A7) TREMPLINS of the stages : an INERT stub per stage handler written in 68K (Bison SFA2 $64 : scroll3 with
+# two alternating bands, decision of 12/11) : « MOVE.B #k,$FF7E13 ; RTS » once translated (diagnostic byte of the stage
+# reserve) ; placed in zone 2 right after the family copies (Greffe2 talons_fam : within 32 KB of GEST3, no far entry) ;
+# reached only through an imported entry of GEST3 (DECORS_LISTE) ; a later 68K writer (DECORS_68K) puts « JMP $380000+.L »
+# on its first 6 bytes. Not filled : inert.
+DECORS_TREMPLINS = ['DECOR_S3_64']
+def stub_ordre_famille(bases, cible):
+    """(decors E2, voie c+) talon « ordre de famille » : les 3 bases de la famille, puis JSR l'ordre d'Upper du decor
+    modele (forme des talons de la greffe : cadre de pile, jal, retour ; un « j » terminal n'est pas traduit dans ces
+    zones : mesure du 21/11, carte de Acl)"""
+    return [0x27bdfff0, 0xffbf0000] + _bases(bases) + [j_(3, cible), 0x00000000] + [0xdfbf0000, 0x27bd0010, 0x03e00008, 0x00000000]
+def stub_tremplin_decor(k):
+    return _pose_octet(0xFE13, k) + [0x03e00008, 0x00000000]                  # ... ; jr ra ; nop
 # (L2, CONCEPTION §6.1) dependances des interrupteurs des MAX (arret sinon)
 _MAX = os.environ.get("MAX", "0") == "1"
 assert not _MAX or (MAX_ZONES and os.environ.get("X2_TABLES", "0") == "1"), "MAX=1 exige MAX_ZONES=1 et X2_TABLES=1"
 assert _MAX or not (MAX_SEL or os.environ.get("MAX_E5", "0") == "1" or os.environ.get("MAX_PERSOS")), "MAX_SEL, MAX_E5, MAX_PERSOS exigent MAX=1"
+# (L3, pas 2, CONCEPTION §5) MAX_ARCADE=1 : Arcade d'Eagle (valeurs des copies X2 par X2_VALEURS, fin provisoire du modele,
+# parcours, carte, repliques...) ; exige MAX=1, X2_VALEURS (26) et MAX_SEUIL_ARCADE=0 (Eagle choisissable en Arcade)
+MAX_ARCADE = os.environ.get("MAX_ARCADE", "0") == "1"
+# (L3, 16/11, décision D1 de l'utilisateur, conv_etude/ETUDE.md §3 C) CONV_JUMEAU=1 : les cases de pointeurs de DONNÉES
+# redirigées vers T4 par le lot F (genre zone:…:ptr=) et lues par les natifs gardent le COÛT du talon CONV d'origine : au
+# lecteur, le JSR vise un jumeau de chemin (traducteur de la greffe : kernel68k.build_conv, mame_test CONV_JUMEAUX) ;
+# =0 : rien (MAX_ARCADE seul : la lecture sort tôt du talon, 190 cycles de moins, les fins des natifs changent)
+CONV_JUMEAU = os.environ.get("CONV_JUMEAU", "0") == "1"
+assert not CONV_JUMEAU or MAX_ARCADE, "CONV_JUMEAU=1 exige MAX_ARCADE=1"
+# (L3, 17/11, revue §4 b) CONV_JUMEAU_SANS=<motif> : derogation NOMMEE (diagnostic, hors de toute recette) qui laisse
+# construire une redirection ptr= sans jumeau (temoin de la cause : la lecture sort tot du talon CONV) ; avertissement au journal
+CONV_JUMEAU_SANS = os.environ.get("CONV_JUMEAU_SANS", "")
+assert not (CONV_JUMEAU and CONV_JUMEAU_SANS), "CONV_JUMEAU=1 et CONV_JUMEAU_SANS : l'un ou l'autre"
+CONV_J = []
+# (L3, 17/11, revue §1.A.5 iii) la bio d'un MAX n'existe que dans l'Arcade des MAX : MAX_BIO=1 seul ne doit pas etre ignore
+assert not MAX_BIO or MAX_ARCADE, "MAX_BIO=1 exige MAX_ARCADE=1"
+# (L3, pas 4, 21/11) MAX_FINS=1 : fin propre des MAX (script, textes, palettes, acteurs, decor de classe $48) au lieu de celle
+# du modele : valeurs « fin=… » des lignes X2, lot F4 (textes de fin en T4 avec jumeau CONV ; decors de fin dans la zone des
+# decors), tremplins des acteurs MAX remplis (integre_max_ro9) ; preparation MAX faite avec MAX_FINS=1 ; =0 : rien
+MAX_FINS = os.environ.get("MAX_FINS", "0") == "1"
+assert not MAX_FINS or (MAX_ARCADE and CONV_JUMEAU), "MAX_FINS=1 exige MAX_ARCADE=1 et CONV_JUMEAU=1"
+# (22/11, relecture A5) sur la greffe finale (MAX=1), MAX_FINS_PAL=1 sans MAX_FINS ne ferait que changer la base pour rien
+assert not (MAX_FINS_PAL and _MAX) or MAX_FINS, "MAX_FINS_PAL=1 dans une greffe avec MAX=1 exige MAX_FINS=1"
+assert not MAX_ARCADE or (_MAX and 0x26 in X2_VALEURS and os.environ.get("MAX_SEUIL_ARCADE", "1") == "0"), "MAX_ARCADE=1 exige MAX=1, X2_VALEURS=26 et MAX_SEUIL_ARCADE=0"
+# (L3, pas 4, 22/11) MAX_CRIS_VERSION=1 (exige MAX_CRIS=1, MAX=1) : le module ro9 « redirection des voix » (SON-HYPER-ROM §13) lit
+# les cris par la VERSION : T_CRIS_V[$102] (exec $E70000, routine $08C2AE : n = 0-4, 6) et T_V2_V[$102] ($E70100, $08C274 :
+# n = 5), pas par 0x5C9A90 / 0x5C9A40[$117] ou integre_max_ro9 pose les bases MAX (MAX_CRIS). Un MAX a $102 = son id :
+# T_CRIS_V[$26] = $0300 (Ryu) -> Eagle touche criait comme Ryu (sonde des commandes, l3_max_greffe/r49). Copie du bloc son
+# dans la construction avec [$id] = base MAX / base + 5 (integre_max_ro9.CRIS, = Upper MAX integre_max.CRIS), attendu avant :
+# les valeurs de Ryu ; le bloc d'origine (partage avec sfa3hahsfa) ne change pas. =0 : rien
+MAX_CRIS_VERSION = os.environ.get("MAX_CRIS_VERSION", "0") == "1"
+assert not MAX_CRIS_VERSION or (_MAX and os.environ.get("MAX_CRIS", "0") == "1"), "MAX_CRIS_VERSION=1 exige MAX=1 et MAX_CRIS=1"
+def son_donnees_max(P_):
+    import re as re_
+    t_ = open(os.path.join(G, 'max', 'integre_max_ro9.py'), encoding='utf-8').read()
+    m_ = re_.search(r"^CRIS = (\{[^}]*\})", t_, re_.M); assert m_, 'integre_max_ro9.CRIS absent'
+    import ast as ast_
+    cris_ = {int(k_, 16): v_ for k_, v_ in ast_.literal_eval(m_.group(1)).items()}
+    pers_ = [int(p_, 16) for p_ in os.environ.get('MAX_PERSOS', '').split(',') if p_]
+    b_ = bytearray(open(SON_DONNEES, 'rb').read())
+    for p_ in pers_:
+        assert p_ in cris_, 'MAX_CRIS_VERSION=1 : pas de base de cris pour $%x dans integre_max_ro9.CRIS (il garderait les cris de Ryu)' % p_
+        for t_o, v_, av_ in ((0, cris_[p_], 0x0300), (0x100, cris_[p_] + 5, 0x0305)):
+            assert struct.unpack_from('<H', b_, t_o + 2 * p_)[0] == av_, 'bloc son : [$%x] de $%x inattendu' % (p_, 0xE70000 + t_o)
+            struct.pack_into('<H', b_, t_o + 2 * p_, v_)
+        print("MAX_CRIS_VERSION : T_CRIS_V[$%x] = $%04x, T_V2_V[$%x] = $%04x (bloc son $E70000, copie de la construction)" % (p_, cris_[p_], p_, cris_[p_] + 5))
+    d_ = os.path.join(P_, 'son_donnees_max.bin'); open(d_, 'wb').write(bytes(b_)); return d_
 def max_banques(dossier, P_):
     """(L2, CONCEPTION §2.2) MAX_PERSOS : tuiles des persos MAX (greffe/max/fait_gfx_max.py, cache MAX_CACHE = <cache>/fork
     régénéré depuis l'ISO) -> f38NN.bin et segments.tsv dans banques_hx, hsfa_gfx_max.bin dans la construction ;
@@ -1457,6 +1954,174 @@ if DECORS_LOTS:                                       # (E1) dependencies, then 
     _sp = _ilu.spec_from_file_location("decors_lots", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "decors", "decors_lots.py"))
     DL = _ilu.module_from_spec(_sp); _sp.loader.exec_module(DL)
     DL_DONNEES = DL.charge(os.environ.get("DECORS_DONNEES", ""))
+# (decors E2, work/decors_proto/PLAN_E2_ro9a45.md jalon A ; decisions D-A, D-C, D-D, D-I of 21/11) DECORS_FAM=1 : the
+# MECHANISM that lets an imported SFA1 / SFA2 stage be drawn by Upper's stage engine with the SAME instructions as an
+# Upper stage (no stub on the combat path) : the tables read by $100 are UNIFIED to 93 entries ($00-$B8) in T3
+# ($668000-$6FFFFF, decors/decors_tables.py) and their readers' lui / addiu constants point there ; the 6 jump tables
+# (ORDRE, GEST1-3, EFFT, SCENE) are prolonged at the source (lot G code, own budget DECORS_BUDGET in the data window) ;
+# T3 is declared with the stage zone as ONE 68K zone $4E8000-$700000 (D-C : one RETAG24 bound changes) ; the image data
+# base is fixed at $C2000 (D-A : the 4 KB step is taken once, here). DECORS_LISTE (hexa $100 list, e.g. 64) : activated
+# imported stages (only VALUES change) ; empty = every imported entry reads Upper's stage $00. The entry stubs are NOT
+# changed (D-I : no existing match changes ; the bench imposes the stage). =0 : as before, to the byte.
+DECORS_FAM = os.environ.get("DECORS_FAM", "0") == "1"
+DECORS_LISTE = sorted({int(x_, 16) for x_ in os.environ.get("DECORS_LISTE", "").split(',') if x_})
+DECORS_BUDGET = int(os.environ.get("DECORS_BUDGET", "2000"), 16)   # (D-D) 8 KB of the data window for the stage lot
+DECORS_ZONE68 = (0x4E8000, 0x700000)                 # (D-C) stage zone + T3, one 68K zone
+DECORS_DONNEES_BASE = 0xC2000                        # (D-A) image data base (translator HSFA_DATA_BASE_MIN)
+# (decors E2, A5) plane bases of an IMPORTED stage ($FF7E10 >= $80 = imported stage, $FF7E12 = 0 family 3 / 1 family 4)
+# DECORS_BASES=ordre (voie (c+), after the gate of 21/11 : the BMI of voie (A) in the combat group of plans_auto / plans_vs
+# changed the cadence of the combat on Upper stages) : talon « ordre de famille » (ORDRE[$100 imported] -> the 3 bases of
+# the family, then the order routine of Upper's model stage : nothing on the original stages) + the family branch in the
+# victory stub only (plans_vict : end of the combat) ; nothing in plans_auto / plans_vs
+DECORS_BASES_V = os.environ.get("DECORS_BASES", "0")
+# DECORS_BASES=1 (voie (A) : 3e branche dans les groupes « combat » de plans_auto / plans_vs) a ete REFUSEE par la mesure du
+# 21/11 (porte des sondes : BMI.W non pris = 12 cycles par tic de combat sur decor d'Upper, cadence changee) : refusee ici
+assert DECORS_BASES_V in ("0", "ordre"), "DECORS_BASES=0|ordre (1 = voie (A), refusee le 21/11 : cadence du combat changee)"
+DECORS_BASES = DECORS_BASES_V != "0"
+FLAG_FAMILLE = 0xFE12                                # $FF7E12 (stage reserve $FF7E12-$FF7E15, re/allocations.tsv)
+assert DECORS_FAM or not DECORS_LISTE, "DECORS_LISTE needs DECORS_FAM=1"
+assert DECORS_FAM or not DECORS_BASES, "DECORS_BASES needs DECORS_FAM=1"
+assert not DECORS_LISTE or DECORS_BASES_V == "ordre", "DECORS_LISTE needs DECORS_BASES=ordre (an imported stage would be drawn with Upper's bases)"
+# (decors E2, A7) DECORS_68K=1 : 68K of the stage handlers (decors/decors_68k.py : Bison SFA2 s3) in $380000-$39FFFF, the
+# inert trampolines DECORS_TREMPLINS become JMP to it ; reached only through an activated GEST3 entry (DECORS_LISTE)
+DECORS_68K = os.environ.get("DECORS_68K", "0") == "1"
+assert DECORS_FAM or not DECORS_68K, "DECORS_68K needs DECORS_FAM=1"
+# (decors jalon B, D-E3-2 of 21/11 : « plans seuls, aucun objet ») DECORS_OBJ=1 : stage objects table T_950CE0 (zone copy,
+# read by 0x4C1B0 through 2 constants) unified at 93 entries in T3 (decors_tables.tsv, row OBJ, kind dec:liste) ; an
+# activated imported stage reads one EMPTY list (no object : the copy of Upper's object engine is never fed a record
+# of the stage, so ANIO 0xFDC10 is not read with $100 >= $50). Constants only, 0 instruction. =0 : jalon A at the byte.
+DECORS_OBJ = os.environ.get("DECORS_OBJ", "0") == "1"
+assert DECORS_FAM or not DECORS_OBJ, "DECORS_OBJ needs DECORS_FAM=1"
+# (decors E3, decors_e2/PROPOSITION_E3.md, agreed 23/11) DECORS_OBJETS=1 (needs DECORS_OBJ) : the OBJECTS of the activated
+# imported stages. Data only, 0 instruction : (1) OBJ : the imported lists are the OBJU section of the lot, class 00 records
+# only, the object's $1A (word +$A : slot of its frames) REPLACED by slot 5 (emplacement5.Y_EMPLACEMENT ; the lot carries
+# the slot of its own port) ; (2) ANIO T_971E70 (row ANIO, kind dec:anio) unified at 93 entries in T3 : Upper's block
+# (head, roots, step runs : closed by construction) and the ANIU+ANIM sections of both lots copied byte for byte (steps
+# hold absolute longs only) ; its 2 readers (0xFDC10 with $100, 0x2135A0 entry 0) read the copy : same instruction, same
+# bytes for Upper's 40 stages ; an imported object is a class 00 object of Upper (same code, same cycles) ; (3) slot 5 =
+# HSFA bank (core patch 0036) : table f<N> (emplacement5.pose) gets the local OBJ codes of the lots -> their tiles, and
+# f545 is NO LONGER extended with them (the original code emits slot 0 codes in that range : B1). Palettes : PALO (E2).
+# =0 : as before, to the byte.
+DECORS_OBJETS = os.environ.get("DECORS_OBJETS", "0") == "1"
+assert DECORS_OBJ or not DECORS_OBJETS, "DECORS_OBJETS needs DECORS_OBJ=1"
+OBJ_PLACE_E3 = 0x1800                               # (DECORS_OBJETS) T3 slot of OBJ : Upper lists + both lots' OBJU
+import emplacement5 as E5P                           # (E3) slot 5 = HSFA bank : Y word, table f<N>, declaration
+# (decors jalon B) DECORS_D4=1 : the D4 rule REACHES the activated imported stages (DECORS_LISTE) in game : the match
+# entry stubs (vs_decor of the Arcade, d4_vs of the VERSUS) keep an activated $100 / $174 instead of the family fallback,
+# with $FE10 = $80 (imported stage, bit 7) and $FE12 = family (0 : family 3 SFA2, 1 : family 4 SFA1) ; the CPU table of
+# the Arcade draw (T_D4A) keeps it too. Extra tests only on the path of a stage >= $50 (never on an Upper stage), at match
+# entry. CHANGES THE MATCHES whose J2 maps to an activated stage (test builds ; D-I : no match change by default). =0 : as before.
+DECORS_D4 = os.environ.get("DECORS_D4", "0") == "1"
+assert DECORS_FAM or not DECORS_D4, "DECORS_D4 needs DECORS_FAM=1"
+# (decors, background of the super finish, decors_e2/PLAN_SUPER.md) DECORS_RAYONS=1 : the KO-by-super effect scrolls
+# scroll3 to the zone of pages 4 / 5 of the stage's LST3 list (DT.RAYONS) ; the imported lists point there to their own
+# game's rays (SFA2 : 10 mirrored columns + 2 empty ones). Each family gets a copy of its BIB3 section in T3 with the
+# 2 ray pages of the game (Upper's pages 4 / 5, or Hyper's : same tiles) appended, codes renumbered to address those
+# tiles from the family s3 base (no tile copied) ; the imported LST3 lists point to them ; the family BIB3 constant reads
+# the copy. Data only (T3, LST3 bytes, one constant per family copy) : 0 instruction. =0 : as before, to the byte.
+DECORS_RAYONS = os.environ.get("DECORS_RAYONS", "0") == "1"
+# (24/11, prepub_decors, E3 review P3) DECORS_VICT_MARQUE=1 : the screens after a match on an IMPORTED stage (A5+8 = 8 :
+# Upper's victory, with the loser's CONTINUE countdown after a challenge, then HERE COMES A NEW CHALLENGER) keep the combat
+# stage ; plans_vict's imported branch (3rd branch, after the epilogue, reached only through its BMI on bit 7 of $FE10)
+# set scroll1 = $400 (Upper's bank : side bands and texts are objects of Upper's common bank, core patch 0015) -> the
+# stage's own scroll1 (trees of $64) drawn with Upper's tiles (stray tiles, measured 24/11 : writes of $804200-5). Here
+# scroll1 = the family's s1 base with the core mark $8000 (patch 0017, as CONT_S1_MARQUE $8300) : the family's tiles AND
+# Upper's common bank for the objects. Immediates of the imported blocks only : 0 instruction, the native paths unchanged.
+# The MAME bench does not know the mark (objects of slot 0) : check the objects on the FBNeo core. =0 : as before.
+DECORS_VICT_MARQUE = os.environ.get("DECORS_VICT_MARQUE", "0") == "1"
+CONT_MARQUE = 0x8000                                 # core mark of patch 0017 (key marque_upper=8000 of the zip)
+assert DECORS_BASES_V == "ordre" or not DECORS_VICT_MARQUE, "DECORS_VICT_MARQUE needs DECORS_BASES=ordre"
+# (28/11, prepub_decors2, delta review B1 ; user decision (B) of 28/11) DECORS_CONT_MARQUE=1 : Upper's CONTINUE / GAME OVER
+# (scenes 6 / 8, stubs plans_s6 / plans_s8) after a match on an IMPORTED stage. Measured 28/11 : a challenge on $64 that
+# ends without a winner (rounds drawn on time) leads to scene 6 on $64 (two humans) ; plans_scene_u() kept s1 = $400 (Upper's
+# tiles on the stage's scroll1 map : stray tiles). Here the same way as DECORS_VICT_MARQUE : _bases_flag(..., fam) adds a
+# BMI on bit 7 of $FE10 towards an out-of-line family block (after the stub's epilogue) : s1 = the family's s1 base | $8000
+# (core mark 0017 : the family's tiles AND Upper's common bank for the CONTINUE objects), s2 / s3 = the family's bases.
+# Cost (user agreement of 28/11) : the BMI not taken, +8 cycles per frame of scenes 6 / 8 on an Upper stage (out of the
+# fights, out of the match entries) ; Hyper stages : the BEQ taken, as before. Needs DECORS_VICT_MARQUE. =0 : as before.
+DECORS_CONT_MARQUE = os.environ.get("DECORS_CONT_MARQUE", "0") == "1"
+assert DECORS_VICT_MARQUE or not DECORS_CONT_MARQUE, "DECORS_CONT_MARQUE needs DECORS_VICT_MARQUE=1"
+# (24/11, GUARD, docs/methodes/ajouter-un-decor-importe.md « Cas bordés ») screens after a match on an imported stage :
+# (1) the victory screen (A5+8 = 8) is reached in game as soon as the D4 rule reaches an activated stage (challenger) :
+#     DECORS_D4 + DECORS_LISTE need DECORS_VICT_MARQUE ;
+# (1 bis, 28/11) Upper's CONTINUE / GAME OVER (scenes 6 / 8) on an imported stage are reached by two humans (challenge without
+#     a winner, measured) : DECORS_D4 + DECORS_LISTE need DECORS_CONT_MARQUE ;
+# (2) the ending after a final fight on an imported stage is NOT fixed : it is unreachable while no CPU opponent (boss
+#     included) can get an imported stage. The Arcade draw takes the stage of the BASE character (stub_tirage, $117) and never draws the
+#     final boss (rank $14C) ; T_D4A (tables_tirage) is read by no code. The build STOPS if a ZERO 3 id (< $30 : CPU
+#     opponents, boss, rival) maps to an activated stage, or if an emitted stub reads T_D4A (garde_t_d4a, after the stubs).
+_GUIDE_DI = "see docs/methodes/ajouter-un-decor-importe.md (Bordered cases : ending after an imported stage ; screens after a match on an imported stage)"
+if DECORS_LISTE:
+    assert not DECORS_D4 or DECORS_VICT_MARQUE, "DECORS_D4 with DECORS_LISTE needs DECORS_VICT_MARQUE=1 (victory screen after a challenge on an imported stage) ; " + _GUIDE_DI
+    assert not DECORS_D4 or DECORS_CONT_MARQUE, "DECORS_D4 with DECORS_LISTE needs DECORS_CONT_MARQUE=1 (Upper's CONTINUE / GAME OVER after a challenge without a winner on an imported stage) ; " + _GUIDE_DI
+    if D4_TABLE:
+        _z3 = [i_ for i_, v_ in enumerate(table_d4()[:0x30]) if v_ in DECORS_LISTE]
+        assert not _z3, "ZERO 3 id(s) %s map to an activated imported stage : CPU opponents / final boss on it ; " % ' '.join('$%02X' % i_ for i_ in _z3) + _GUIDE_DI
+assert DECORS_FAM or not DECORS_RAYONS, "DECORS_RAYONS needs DECORS_FAM=1"
+# (decors, VERSUS RESULT screen, user decision of 22/11 evening) DECORS_RESULT=1 (needs DECORS_LISTE) : Hyper's scene E
+# (RESULT of the VERSUS) never writes the layer order $32(A5) nor the plane bases : it keeps those of the stage. Its table
+# is in scroll1 (Upper's font on an Upper / imported stage) ; with an imported stage (core 0037) scroll1 gets the family
+# tiles and the stage's layer order ($2D0E for SFA2) hides scroll1 -> brown screen, no text. Stub on the scene E entry of
+# Hyper's scene table, each image of the screen : imported stage ($FE10 bit 7) -> scroll1 = RESULT_S1 (an alias of $400
+# the core rule leaves alone) and $32(A5) = RESULT_COUCHES (Hyper's order of the VERSUS screens, set by its select screen) ;
+# then Hyper's scene E. Off the combat (RESULT screen only) ; other stages : TST + branch only.
+# (22/11 evening and 23/11, user decisions, version IN SERVICE) RESULT_COUCHES=1 (independent of every DECORS_* switch) :
+# Hyper's scene E (RESULT of the VERSUS) draws its table in scroll1 and blanks scroll2 / scroll3 with Hyper's codes, but it
+# never writes the plane bases : after a match on an Upper (or imported) stage they stay those of the stage, so the
+# "blank" codes show Upper's tiles (brown pattern) and, with some layer orders ($2D00 / $2700 / $3900 : 24 Upper stages),
+# hide the table. Measured on Hyper alone (oracle PS2, 23/11) : the same scene with Hyper's bases is black with the table,
+# whatever the order ($32 = $2D0E there too). Stub on the scene E entry : stage of Upper or imported ($FE10 != 0) ->
+# Hyper's plane bases (PLANS_HYPER) ; Hyper's stages : nothing written. Supersedes DECORS_RESULT when both are on.
+DECORS_RESULT = os.environ.get("DECORS_RESULT", "0") == "1"
+RESULT_COUCHES = os.environ.get("RESULT_COUCHES", "0") == "1"
+assert not DECORS_RESULT or DECORS_LISTE, "DECORS_RESULT needs DECORS_LISTE"
+assert "DECORS_RESULT_UPPER" not in os.environ, "DECORS_RESULT_UPPER is withdrawn (it touched the 40 Upper stages) : RESULT_COUCHES=1"
+RESULT_S1 = 0x4400
+RESULT_ORDRE = 0x1B0E                                # Hyper's layer order of the VERSUS screens (set by its select screen)
+H_SCENEE = 0x2865F0 - 0x1F0000                       # scene E of Hyper (VERSUS RESULT, exec 0x2865F0, table 0x5B5E9C)
+def stub_result(cible):
+    """(DECORS_RESULT / RESULT_COUCHES) scene A5+4 = $E (RESULT of the VERSUS), each image : RESULT_COUCHES : stage of
+    Upper or imported ($FE10 != 0) -> plane bases of Hyper ; else DECORS_RESULT : imported stage -> scroll1 = RESULT_S1 and
+    $32(A5) = RESULT_ORDRE ; then JSR cible (Hyper's scene E)"""
+    w = [0x27bdfff0, 0xffbf0000]
+    w += _test_octet(FLAG_DECOR)
+    if RESULT_COUCHES:
+        i0 = len(w); w += [0x10600000, 0]                                              # beq (Hyper stage) -> L
+        w += _bases(PLANS_HYPER)                                                       # $804200-$804205 = Hyper's bases
+    else:
+        i0 = len(w); w += [0x04610000, 0]                                              # bgez (not imported) -> L
+        w += [0x24030000 | RESULT_S1, 0x3c0200c0, 0xa443ff00]                          # scroll1 base ($804200)
+        w += [0x24030000 | RESULT_ORDRE, 0x3c027000, 0x8c421114, 0xa4430032]          # MOVE.W #,$32(A5)
+    L = len(w); w += [j_(3, cible), 0x00000000, 0xdfbf0000, 0x27bd0010, 0x03e00008, 0x00000000]
+    w[i0] |= (L - i0 - 1) & 0xffff
+    return w
+def _d4_importes(w, off):
+    """(DECORS_D4) tests « CMPI.W #v,off(A5) ; BEQ » of the activated stages, appended to w ; returns [(index of the
+    beq, v)] to resolve by _d4_poses"""
+    out = []
+    for v_ in (DECORS_LISTE if DECORS_D4 else ()):
+        w += forme_cmpi_w(off, v_) + [0x3c037000, 0x8c631150]; out.append((len(w), v_)); w += [0x10600000, 0x00000000]
+    return out
+def _d4_poses(w, tests, sauts):
+    """(DECORS_D4) one block per activated stage : $FE10 = $80, $FE12 = family index ; then a branch to resolve
+    (appended to sauts, index in w)"""
+    for i_, v_ in tests:
+        w[i_] |= (len(w) - i_ - 1) & 0xffff
+        w += _pose_octet(FLAG_DECOR, 0x80) + _pose_octet(FLAG_FAMILLE, 0 if DT.FAM_DE[v_] == 'sfa2' else 1)
+        sauts.append(len(w)); w += [0x10000000, 0x00000000]
+if DECORS_FAM:
+    assert DECORS_LOTS and X2_TABLES and FENETRES, "DECORS_FAM=1 needs DECORS_LOTS, X2_TABLES, FENETRES"
+    _sp = _ilu.spec_from_file_location("decors_tables", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "decors", "decors_tables.py"))
+    DT = _ilu.module_from_spec(_sp); _sp.loader.exec_module(DT)
+    DT_ROWS = DT.lit_tsv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "decors", "decors_tables.tsv"))
+    DT_ROWS = [r_ for r_ in DT_ROWS if r_['nom'] != 'OBJ' or DECORS_OBJ]   # (jalon B) OBJ row only with DECORS_OBJ=1
+    DT_ROWS = [r_ for r_ in DT_ROWS if r_['nom'] != 'ANIO' or DECORS_OBJETS]   # (E3) ANIO row only with DECORS_OBJETS=1
+    for r_ in DT_ROWS:
+        if DECORS_OBJETS and r_['nom'] == 'OBJ': r_['place'] = max(r_['place'], OBJ_PLACE_E3)   # (E3) OBJ is the last row before ANIO
+    _sp = _ilu.spec_from_file_location("decors_copies", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "decors", "decors_copies.py"))
+    DC = _ilu.module_from_spec(_sp); _sp.loader.exec_module(DC)
+    assert all(d_ in DT.FAM_DE for d_ in DECORS_LISTE), "DECORS_LISTE : %s not imported stages" % DECORS_LISTE
+DC_ETATS = {}                                        # (decors E2) {family: {head: (state table, entries)}}
 # (e46, ro9a36 : tour sombre dans le ciel de Ryu, lune de Sodom en double et non détourée, glitch devant la tour de Cammy)
 # DECOR_E0=1 : les objets de décor d'Upper (trames copiées dans la zone des décors, emplacement 0) donnent des codes de la
 # banque commune d'UPPER (f351). Au combat la banque e0 est f545 d'HYPER (prolongée par f351 seulement au-delà de $33F0,
@@ -1580,7 +2245,7 @@ def stub_moteur(si, sinon, masque=False, m12a=False, pre=()):
 
 class Greffe2(GR.Greffe):
     """routines d'Upper + routines synthetiques, placees dans plusieurs zones ; appels par les decisions du plan"""
-    def __init__(self, routines, decisions, a5, synth=(), zones=None, data=None):
+    def __init__(self, routines, decisions, a5, synth=(), zones=None, data=None, familles=None, talons_fam=()):
         self.R = sorted(set(routines)); self.a5 = a5; self.data = data or {}; self.D = decisions
         self.b5 = C.load('ro5'); self.rap = collections.defaultdict(list)
         E5 = PL.E5
@@ -1603,8 +2268,20 @@ class Greffe2(GR.Greffe):
         for a, b in z80: self.place.append((a, b, g)); g += taille(a, b)
         assert g <= Z80_1
         g = Z2_0
-        for a, b in z2: self.place.append((a, b, g)); g += taille(a, b)
-        self.synth_place = {}
+        # (decors E2, V2-D1 b) FAMILY COPIES : {family: [routines]} placed in zone 2 after the block that ends at
+        # FAM_APRES (near the plane block : short forms kept) ; outside `place` (one copy per va there)
+        # (decors E2, A7) talons_fam : stage trampolines placed right after the family copies (entries of GEST3 : within
+        # 32 KB of the table, no far-entry trampoline JMP.L)
+        self.place_fam = []; self.fam_valeurs = {}; self.talons_fam = list(talons_fam); tf_ = {}
+        for a, b in z2:
+            self.place.append((a, b, g)); g += taille(a, b)
+            if familles and b == FAM_APRES:
+                for fam_, rs_ in sorted(familles.items()):
+                    for r_ in rs_: self.place_fam.append((fam_, r_, E5[r_], g)); g += taille(r_, E5[r_])
+                for nom_, mots_ in self.talons_fam: tf_[nom_] = g; g += (4 * len(mots_) + 15) & ~15
+        assert not familles or self.place_fam, "family copies : plane block ending at %x not in zone 2" % FAM_APRES
+        assert len(tf_) == len(self.talons_fam), "stage trampolines not placed"
+        self.synth_place = dict(tf_)
         for nom, mots in self.synth:
             self.synth_place[nom] = g; g += (4 * len(mots) + 15) & ~15
         self.z2_fin = g
@@ -1662,6 +2339,12 @@ class Greffe2(GR.Greffe):
             return None
         return d[1] + BASE
 
+    def fam_neuf(self, fam, f):
+        """(decors E2) file address of the copy of family fam of Upper file address f, or None"""
+        for fa_, a_, b_, g_ in self.place_fam:
+            if fa_ == fam and a_ <= f < b_: return g_ + (f - a_)
+        return None
+
     def module(self, src, blob=b''):
         b = bytearray(src)
         assert len(b) <= GRF_X - BASE and GRF_X - BASE + len(blob) <= min(Z2_0, 0xFF0000 - BASE), "bloc de donnees trop grand"
@@ -1669,15 +2352,48 @@ class Greffe2(GR.Greffe):
         # le bloc de donnees est AUSSI pose dans le module prolonge, a son adresse d'execution : le traducteur y lit
         # les tables de sauts (reconstruites en 68K) et les tables de valeurs hebergees dans le code
         b[GRF_X - BASE:GRF_X - BASE + len(blob)] = blob
-        for g, code in self.reloge().items():
+        relo_ = self.reloge()
+        for fam_ in sorted({p_[0] for p_ in self.place_fam}):   # (decors E2) family copies, relocated by a view
+            v_ = copy.copy(self); v_.__class__ = _VueFamille; v_.fam = fam_; v_._place0 = self.place
+            v_.place = [(a_, b_, g_) for fa_, a_, b_, g_ in self.place_fam if fa_ == fam_]   # blocks relocated by reloge()
+            for g_, code_ in v_.reloge().items(): relo_[g_] = code_
+        for g, code in relo_.items():
             b[g:g + len(code)] = code
             pad = (-len(code)) % 16
             b[g + len(code):g + len(code) + pad] = bytes(pad)
+        # (decors E2, relecture F11) un talon de synthese qui contient un « j » (op 2) : le traducteur ne le rend pas dans ces
+        # zones (constate le 21/11 : le talon tombait dans le suivant) -> refuse ; ecrire « jal » + epilogue
+        for nom, mots in self.synth + self.talons_fam:
+            assert not any(w_ >> 26 == 2 for w_ in mots), "talon %s : « j » non traduit dans les talons, employer jal + retour" % nom
         # routines synthetiques : jal relogeables (cibles deja en adresses d'execution d'Hyper ou de la greffe)
-        for nom, mots in self.synth:
+        for nom, mots in self.synth + self.talons_fam:
             g = self.synth_place[nom]
             for k, w in enumerate(mots): struct.pack_into('<I', b, g + 4 * k, w)
         return bytes(b)
+
+class _VueFamille(Greffe2):
+    """(decors E2) relocation of the copies of ONE family : a call or a code constant that targets a routine of the family
+    list goes to the copy of the same family ; constants of fam_valeurs (BIB2 / BIB3 of Upper -> sections of the lot ;
+    state table of a head -> table of the family) replaced ; everything else exactly as the original copy (Greffe2)"""
+    def neuf(self, f):                                # original copies (the view's `place` is the family blocks)
+        k = bisect.bisect_right(self._pa, f) - 1
+        if k >= 0:
+            a, b, g = self._place0[k]
+            if a <= f < b: return g + (f - a)
+        return None
+    def code(self, v, ctx):
+        n = self.fam_neuf(self.fam, v - BASE)
+        if n is not None: self.rap['famille_appel'].append((self.fam, ctx, v)); return n + BASE
+        return Greffe2.code(self, v, ctx)
+    def valeur(self, v, ctx):
+        m = self.fam_valeurs.get(self.fam, {})
+        if v in m: self.rap['famille_constante'].append((self.fam, ctx, v, m[v])); return m[v]
+        return Greffe2.valeur(self, v, ctx)
+# (decors E2) the family copies are placed after the zone-2 block that ends at FAM_APRES : near the plane block (calls and
+# state / jump table entries keep their short forms), but NOT right after it : the plane block (0x155220-0x1596F0) and the
+# next one (0x1597B0-0x15A470) end with a jump to the start of the next block, that the translator elides when they are
+# adjacent (inserting there added a BRA.W on the path of the plane routines of every stage) ; 0x15A530-0x15ADD0 does not
+FAM_APRES = 0x15ADD0
 
 # (etape 3) TRI DES PETITES ROUTINES : la regle d) du plan (tri des modifiees : HYPER) passait outre la preuve
 # d'equivalence ; pour les petites routines (< 256 o : relais, aiguilleurs), l'homologue par ressemblance est souvent
@@ -1745,6 +2461,7 @@ if os.environ.get("DESSIN_UPPER", "0") == "1":
 
 # (etape 3) COMBAT = HYPER
 COMBAT_HYPER = os.environ.get("COMBAT_HYPER", "1") == "1"
+assert COMBAT_HYPER or not (DECORS_RESULT or RESULT_COUCHES), "DECORS_RESULT / RESULT_COUCHES need COMBAT_HYPER=1 (the scene E entry is replaced under COMBAT_HYPER only)"
 TRAD = os.environ.get("TRAD", os.path.join(G, 'untranspile3'))
 U_T_COMBAT = 0x61C2A0                                   # sous-table de combat d'Upper (A5+C), 8 entrees
 H_COMBAT = (0x9A980, 0x9B350, 0x9B7E0, 0x9C940, 0x9E920, 0x9F300, 0x9FD10)   # T_5B5F40[0..6] d'Hyper
@@ -1761,6 +2478,20 @@ VICT_PLANS = os.environ.get("VICT_PLANS", "1") == "1"
 U_T_SCENE4 = 0x61C200                                   # table de la scene 4 d'Upper (A5+8, 9 entrees) ; [4] = 0x26F930
 PLANS_VICT_U = tuple(int(x, 16) for x in os.environ.get("PLANS_VICT_U", "400,440,4a0").split(','))
 PLANS_VICT_H = tuple(int(x, 16) for x in os.environ.get("PLANS_VICT_H", "8300,340,3a0").split(','))
+# (decors jalon B, review of core patch 0037) the core rule swaps a plane base equal to its PLANS_DECOR_U value while
+# $FE10 bit 7 is set (imported stage). That bit stays set after the match (map, face-to-face, VS, endings...), so
+# PLANS_DECOR_U must be written ONLY by the combat groups of plans_auto / plans_vs (and, for scroll2 / scroll3, by the
+# CONTINUE / GAME OVER scenes, which keep the combat stage : plans_scene_u) : each value must differ, plane by
+# plane, from every other base written by the stubs (Upper screens $400/$440/$4A0, logo bar $4400/$440/$4A0...). Alias
+# values do it at 0 cycle (same instructions, other immediates) : same tiles once the core masks the tile address (bit
+# $4000 or $2000 added : $6400 = $400, $4440 = $440, $44A0 = $4A0 up to 512 MB of tiles), bit $8000 clear (patch 0017).
+if DECORS_LISTE:
+    for k_ in range(3):
+        _autres = {t_[k_] for t_ in (PLANS_UPPER, PLANS_BARRE_LOGO, PLANS_VICT_U, PLANS_VICT_H, PLANS_HYPER, PLANS_S68 or PLANS_UPPER, PLANS_S6 or PLANS_UPPER)} | {b_[k_] for b_ in DT.BASES_FAM.values()}
+        assert PLANS_DECOR_U[k_] not in _autres, "DECORS_LISTE needs PLANS_DECOR_U values of its own (core patch 0037 rule), e.g. PLANS_DECOR_U=6400,4440,44a0 : plane %d $%X" % (k_ + 1, PLANS_DECOR_U[k_])
+        assert PLANS_DECOR_U[k_] & 0x8000 == 0 and ((PLANS_DECOR_U[k_] - PLANS_UPPER[k_]) << 16) % (1 << 29) == 0, "PLANS_DECOR_U plane %d : $%X is not an alias of $%X" % (k_ + 1, PLANS_DECOR_U[k_], PLANS_UPPER[k_])
+if DECORS_RESULT:                                    # scroll1 of the RESULT : same tiles as $400, not swapped by the core, not $400
+    assert RESULT_S1 not in (PLANS_DECOR_U[0], PLANS_UPPER[0]) and RESULT_S1 & 0x8000 == 0 and ((RESULT_S1 - PLANS_UPPER[0]) << 16) % (1 << 29) == 0, "RESULT_S1 $%X" % RESULT_S1
 # (e30, retour du 01/11 : « bandeau » blanc / vert en haut a droite, fragment vert en haut a gauche du CONTINUE)
 # INDIC_UPPER=1 : indicateurs du cote libre (« PRESS START », « CONTINUE? »… : octet $14B du joueur, pose par la COPIE
 # d'Upper 0x29874 (68K Upper $19BE, ro9a $10BC, zone d'accueil Z80), dessines par la copie de 0x29994 (Upper $19E6, ro9a
@@ -1986,7 +2717,29 @@ def main():
         if PORT_VERSION: SYN += [('port_carte', stub_port_carte(0)), ('port_vict', stub_port_vict(0))]   # (portraits) en dernier
         if DECORS_UPPER and VS_UPPER and MOTEUR_EFFET_ETAT: SYN += [('effet_init', stub_moteur([0], [0], pre=_addq_etat_a4()))]   # (talons_combat) en dernier
         if GENERIQUE_BUDGET: SYN += [('generique_corps', stub_generique_corps())]   # (fins_restes) en dernier
-    g = Greffe2(routines, Pl.dec, a5, synth=SYN)
+        if DECORS_RESULT or RESULT_COUCHES: SYN += [('result', stub_result(4))]   # (decors, RESULT du VERSUS) en dernier, interrupteurs a 0 : rien ne bouge
+    SYN += [(n_, stub_tremplin(k_)) for k_, n_ in enumerate(tremplins(), 1)]   # (L3, M1) en dernier, apres tous les autres
+    fam_ = None
+    if DECORS_FAM:                                      # (decors E2, V2-D1 b) family copies of the plane routines
+        b5_ = C.load('ro5'); DC.controle_chargeur(b5_, PL.E5); fam_ = {}; DC_ETATS.clear()
+        for f_, hs_ in sorted(DC.tetes(DT_ROWS).items()):
+            fam_[f_], DC_ETATS[f_] = DC.tronc(b5_, PL.E5, hs_)
+            assert set(fam_[f_]) <= set(routines), "family copies : routines not greffed %s" % sorted(set(fam_[f_]) - set(routines))
+            print("DECORS_FAM : family %d : heads %s ; copies %s (%d o MIPS)" % (f_, ' '.join('%x' % h_ for h_ in hs_), ' '.join('%x' % r_ for r_ in fam_[f_]), sum(PL.E5[r_] - r_ for r_ in fam_[f_])))
+    g = Greffe2(routines, Pl.dec, a5, synth=SYN, familles=fam_,
+                talons_fam=([(n_, stub_tremplin_decor(k_)) for k_, n_ in enumerate(DECORS_TREMPLINS, 1)]
+                            + ([('ORDRE_F%d' % f_, stub_ordre_famille(b_, 0)) for f_, b_ in sorted(DT.BASES_FAM.items())] if DECORS_BASES_V == "ordre" else [])) if DECORS_FAM else ())
+    if DECORS_FAM and DECORS_BASES_V == "ordre":       # (decors E2, voie c+) talon « ordre de famille » : bases, puis l'ordre
+        # d'Upper du decor modele (valeur de ORDRE dans decors_tables.tsv, la meme pour tous les decors de la famille)
+        ro_ = [r_ for r_ in DT_ROWS if r_['nom'] == 'ORDRE'][0]
+        for f_, jeu_ in ((3, 'sfa2'), (4, 'sfa1')):
+            mod_ = {v_ for d_, v_ in ro_['val'].items() if DT.FAM_DE.get(d_) == jeu_}
+            assert len(mod_) == 1, "ORDRE : family %d needs one model stage (%s)" % (f_, mod_)
+            k_ = int(mod_.pop(), 16) // 2; t_ = struct.unpack_from('<I', C.load('ro5'), ro_['u'] - BASE + 4 * k_)[0]   # ORDRE[model] (Upper ; table address of the TSV row, review F6)
+            cib_ = g.code(t_, None); assert cib_, "ORDRE : model %x not placed" % t_
+            i_ = [n_ for n_, _ in g.talons_fam].index('ORDRE_F%d' % f_)
+            g.talons_fam[i_] = ('ORDRE_F%d' % f_, stub_ordre_famille(DT.BASES_FAM[f_], cib_))
+            print("DECORS_FAM : talon ORDRE_F%d : bases %s, then ORDRE[$%02X] = %x (copy %x)" % (f_, ' '.join('$%X' % b_ for b_ in DT.BASES_FAM[f_]), 2 * k_, t_, cib_))
     FEN, TROUS = fenetres() if FENETRES else (None, TROU_SON)
     if FENETRES:
         assert all(hi <= ASSET_VBASE or lo >= 0xD60000 for lo, hi, y in FEN), "morceau PS2 sur les fichiers anim"
@@ -2089,6 +2842,7 @@ def main():
             if OBJETS_DECOR: g.synth += [('moteur_objets', stub_moteur([X(0x4C1B0)], [0xAC050 + BASE]))]
             if OBJETS_DECOR and OBJETS_MANCHE: g.synth += [('objets_manche', stub_moteur([0xAC050 + BASE, X(0x4C1B0)], [0xAC050 + BASE]))]
         if GENERIQUE_BUDGET: g.synth += [('generique_corps', stub_generique_corps())]   # (fins_restes) en dernier
+        if DECORS_RESULT or RESULT_COUCHES: g.synth += [('result', stub_result(H_SCENEE + BASE))]   # (decors, RESULT du VERSUS) en dernier
         g.synth[0] = ('scene4_mode', stub_arcade([g.synth_place['plans_auto'] + BASE, a_exec(g, 0x261560)], ([g.synth_place['plans_vs'] + BASE] if D4_VERSUS and DECORS_UPPER else []) + [0x96620 + BASE]))
         for nom_, mots_ in g.synth: assert len(mots_) * 4 <= ((4 * len(dict(SYN)[nom_]) + 15) & ~15), nom_
         # sous-table de combat d'Upper copiee : entree 7 (fin de match) -> talon etat7
@@ -2124,6 +2878,10 @@ def main():
             e4 = exec_donnee(g, U_T_SCENE4 + 4 * 4); o4 = e4 - GRF_X
             assert struct.unpack_from('<I', blob, o4)[0] == X(0x26F930), hex(struct.unpack_from('<I', blob, o4)[0])
             struct.pack_into('<I', blob, o4, g.synth_place['plans_vict'] + BASE)
+    g.synth += [(n_, stub_tremplin(k_)) for k_, n_ in enumerate(tremplins(), 1)]   # (L3, M1) memes places que dans SYN
+    assert {n_ for n_, _ in g.synth} == {n_ for n_, _ in SYN}, "talons : noms de g.synth differents de SYN"
+    if DECORS_D4 and DECORS_LISTE and TIRAGE_CPU and D4_CHOIX:   # (28/11, F6) T_D4A keeps the activated stages : read by no stub
+        print("garde T_D4A : %d lectures de tables de mode (base biaisee dans T_D4A), aucune lecture de T_D4A" % len(garde_t_d4a(g.synth)))
     SITE_PERSO_J1 = g.synth_place['fin_selection'] + 4 * stub_fin_selection(0, 0)[1]
     x2_sites = []
     if X2_TABLES:                                      # (ro9a38, L1 : X2 v2) tables par perso prolongees a X2_N entrees, a la fin du bloc
@@ -2144,8 +2902,47 @@ def main():
             """X2_VALEURS -> {entree : octets} (tables 'directes') ; ordre des octets choisi par la colonne ryu = entree 0
             de la table d'Upper (module ro5) : dans le bloc, une entree peut avoir ete relogee
             comme un pointeur (T_615AC0 [0] et [6] : (dx, dy) = $005A0000 / $005EFFE0 pris pour des adresses)"""
-            if xd_['valeurs'] != 'directes' or not X2_VALEURS: return {}
+            # (L3) MAX_ARCADE : aussi les lignes non « directes » dont la colonne de l'id est remplie (sans MAX_ARCADE : L1 inchangé)
+            if not X2_VALEURS or not (xd_['valeurs'] == 'directes' or (MAX_ARCADE and any(xd_[{0x26: 'v26', 0x27: 'v27', 0x2D: 'v2D', 0x2E: 'v2E'}[i_]] for i_ in X2_VALEURS))): return {}
             xe_ = xd_['e']
+            # (L3, 16/11) « @dlg » : choix des scenarios LUS dans la sortie du convertisseur de la session MAX
+            # (max/outils/convert/dialogues_max.py -> converti/dialogues/dialogues_upper_max.s, lignes « ; 0x61B580[...] = n »),
+            # jamais ecrits en dur (la numerotation depend du convertisseur : Bison / Balrog d'Eagle 157 / 158 depuis cc072c7) ;
+            # 0x61B650 (scene du combat secret, lot B) = rangee 2 de 0x61B600 ; $FF (pas de dialogue) ailleurs
+            xdl_ = {id_: xd_[{0x26: 'v26', 0x27: 'v27', 0x2D: 'v2D', 0x2E: 'v2E'}[id_]] for id_ in X2_VALEURS}
+            if MAX_ARCADE and any(v_ == '@dlg' for v_ in xdl_.values()):
+                xT_, xks_ = {0x61B580: (0x61B580, (0, 1, 2)), 0x61B600: (0x61B600, (0, 1)), 0x61B650: (0x61B600, (2,))}[xd_['u']]
+                assert xe_ == 1 and len(xks_) == xd_['R'] and all(v_ == '@dlg' for v_ in xdl_.values()), hex(xd_['u'])
+                _, xS_, xC_ = x2_dialogues(os.path.join(os.path.dirname(os.environ.get('MAX_CACHE', '').rstrip('/')), 'converti'))
+                xo_ = {}
+                # (L3, 17/11, revue §1.A.3) pas de repli muet : les choix sont lus dans un commentaire de la sortie du
+                # convertisseur ; si ce texte change, tous vaudraient $FF (MAX sans dialogue, contraire a la decision du 15/11)
+                for id_ in X2_VALEURS:
+                    assert any(c_[2] == id_ for c_ in xC_), "@dlg : aucun choix de dialogue pour $%x dans dialogues_upper_max.s (format change ?)" % id_
+                for id_ in X2_VALEURS:
+                    v_ = [xC_.get((xT_, k_, id_), 0xFF) for k_ in xks_]
+                    assert all(n_ == 0xFF or n_ in xS_ for n_ in v_), "@dlg : T_%x [$%x] : scenario absent %s" % (xd_['u'], id_, v_)
+                    print("X2_VALEURS : T_%x [$%x] = %s (dialogues_upper_max.s)" % (xd_['u'], id_, '/'.join('%02x' % n_ for n_ in v_)))
+                    xo_[id_] = ('/', [bytes([n_]) for n_ in v_]) if xd_['R'] > 1 else bytes([v_[0]])
+                return xo_
+            # (L3, pas 4) « @SYMBOLE » (autre que @dlg) : adresse etiquetee du symbole de la preparation MAX (T4 / T5), long
+            # petit-boutiste (ordre PS2), jamais reloge (valeur directe : hors de ptr_code)
+            xsy_ = {id_: xd_[{0x26: 'v26', 0x27: 'v27', 0x2D: 'v2D', 0x2E: 'v2E'}[id_]] for id_ in X2_VALEURS}
+            if any(v_.startswith('@') and v_ != '@dlg' for v_ in xsy_.values()):
+                assert xe_ == 4 and xd_['R'] == 1 and all(v_.startswith('@') for v_ in xsy_.values()), hex(xd_['u'])
+                xo_ = {id_: struct.pack('<I', x2_prep_sym(v_[1:])) for id_, v_ in xsy_.items()}
+                for id_, b_ in xo_.items(): print("X2_VALEURS : T_%x [$%x] = %s = $%x (preparation MAX)" % (xd_['u'], id_, xsy_[id_][1:], struct.unpack('<I', b_)[0]))
+                return xo_
+            # (L3, pas 2) « =NN » : l'entree MAX reprend l'entree NN (hexa) de la meme rangee, octets ET qualite de pointeur
+            # (relogement de greffe_ptrs garde) ; ex. fin provisoire d'Eagle = fin de son modele $10
+            xcop_ = {id_: int(xd_[{0x26: 'v26', 0x27: 'v27', 0x2D: 'v2D', 0x2E: 'v2E'}[id_]][1:], 16) for id_ in X2_VALEURS
+                     if xd_[{0x26: 'v26', 0x27: 'v27', 0x2D: 'v2D', 0x2E: 'v2E'}[id_]].startswith('=')}
+            if xcop_: return {id_: ('=', k_) for id_, k_ in xcop_.items()}
+            # (L3, pas 3) « a/b/c » : une valeur par rangee (genre rangs ; octets, entrees de 1 octet seulement)
+            xrg_ = {id_: xd_[{0x26: 'v26', 0x27: 'v27', 0x2D: 'v2D', 0x2E: 'v2E'}[id_]] for id_ in X2_VALEURS}
+            if any('/' in v_ for v_ in xrg_.values()):
+                assert xe_ == 1 and all(len(v_.split('/')) == xd_['R'] for v_ in xrg_.values()), hex(xd_['u'])
+                return {id_: ('/', [bytes.fromhex(x_) for x_ in v_.split('/')]) for id_, v_ in xrg_.items()}
             e0_ = bytes(PL.b5[xd_['u'] - BASE:xd_['u'] - BASE + xe_])   # colonne ryu = valeur d'Upper (meme pour une table d'Hyper partagee)
             f_ = [lambda b: b, lambda b: b''.join(b[i + 1:i + 2] + b[i:i + 1] for i in range(0, len(b), 2)),
                   lambda b: b''.join(b[i:i + 4][::-1] for i in range(0, len(b), 4))]
@@ -2162,21 +2959,44 @@ def main():
             o_ = bytearray(); s_ = []
             for i_ in range(X2_N):
                 v_ = vals_.get(i_)
+                if isinstance(v_, tuple):              # (L3) « =NN » : copie de l'entree NN de la rangee
+                    o_ += bytes(xlit_(b_ + xe_ * v_[1], xe_)); s_.append(b_ + xe_ * v_[1]); continue
                 o_ += v_ if (v_ is not None and i_ in (0x26, 0x27)) else x2_entree(lambda k, n: xlit_(b_ + k, n), xe_, i_, v_)
                 s_.append(None if v_ is not None else b_ + x2_src(xe_, i_))
             return bytes(o_), s_
+        def x2_code_(xd_, xlit_):
+            """(L3, M1) table de SAUTS prolongee a la source (genre code:N) : posee a la fin du bloc -> (adresse, taille,
+            texte) ; (decors E2) aussi pour le lot des decors (DECORS_FAM) ; valeur « #K » = entree K de la table"""
+            nonlocal blob
+            xu_, xe_, xg_ = xd_['u'], xd_['e'], xd_['genre']
+            xN_ = int(xg_.split(':')[1]); xn0_ = xd_['n0']; assert xe_ == 4 and xd_['R'] == 1 and xN_ >= xn0_, hex(xu_)
+            xc1_ = struct.unpack_from('<I', src_, 12)[0]   # fin du code du module (en-tete), comme read_jump_table
+            xok_ = lambda v_: v_ == 0 or 0x1000 <= v_ - BASE < xc1_ or Z2_0 <= v_ - BASE < g.z2_fin
+            xm_ = [struct.unpack('<I', bytes(xlit_(4 * i_, 4)))[0] for i_ in range(xn0_)]
+            assert all(xok_(v_) for v_ in xm_), "X2_TABLES : T_%x : entree d'origine hors du code (%s)" % (xu_, ' '.join('%x' % v_ for v_ in xm_))
+            xm_ += [None] * (xN_ - xn0_)
+            for t_ in xd_['valeurs'].split():         # i=X ou i-j=X ; X = 0 | e0 (entree 0) | #K (entree K) | @NOM (tremplin) | adresse d'execution
+                xi_, xv_ = t_.split('='); xi0_, xi1_ = (int(x_, 16) for x_ in (xi_.split('-') * 2)[:2])
+                xv_ = (0 if xv_ == '0' else xm_[0] if xv_ == 'e0' else xm_[int(xv_[1:], 16)] if xv_[0] == '#' else g.synth_place[TREMPLIN % xv_[1:]] + BASE if xv_[0] == '@' else int(xv_, 16))
+                assert xok_(xv_), "X2_TABLES : T_%x : valeur %x hors du code" % (xu_, xv_)
+                for i_ in range(xi0_, xi1_ + 1): assert i_ < xN_, hex(xu_); xm_[i_] = xv_
+            assert None not in xm_, "X2_TABLES : T_%x : entrees %s non donnees" % (xu_, [i_ for i_, v_ in enumerate(xm_) if v_ is None])
+            xnv_ = GRF_X + len(blob)
+            blob += struct.pack('<%dI' % xN_, *xm_) + struct.pack('<I', 0xFFFFFFFF)   # mot de garde : fin de table pour read_jump_table
+            return xnv_, 4 * xN_, "table de sauts %d -> %d entrees (%s), garde $FFFFFFFF" % (xn0_, xN_, xd_['valeurs'])
         for xd_ in x2_liste():
             xu_, xhyp_, xe_, xg_ = xd_['u'], xd_['hyp'], xd_['e'], xd_['genre']
             xa_, xlit_, xptr_, _ = x2_lieu_(xd_['adr'], xhyp_)
             while len(blob) % 16 != (xa_ & 15): blob += b'\0'
-            vals_ = x2_valeurs_(xd_, xlit_); xpas_ = None
+            vals_ = x2_valeurs_(xd_, xlit_); xpas_ = None; xhdr_ = None
             if xg_ in ('simple', 'rangs'):             # R rangees de 40 entrees -> R rangees de 48
                 xR_ = xd_['R'] if xg_ == 'rangs' else 1; assert xR_ == 1 or xd_['n0'] == X2_N0, hex(xu_)
                 xlu_ = (X2_N0 * (xR_ - 1) + max(xd_['n0'], 45)) * xe_
                 assert len(xlit_(0, xlu_)) == xlu_, "X2_TABLES : T_%x : %x o illisibles" % (xu_, xlu_)
                 xnv_ = GRF_X + len(blob); xc_ = bytearray(); xs_ = []
                 for r_ in range(xR_):
-                    o_, s_ = x2_rangee_(xlit_, r_ * X2_N0 * xe_, xe_, vals_); xc_ += o_; xs_ += s_
+                    vr_ = {k_: (v_[1][r_] if isinstance(v_, tuple) and v_[0] == '/' else v_) for k_, v_ in vals_.items()}
+                    o_, s_ = x2_rangee_(xlit_, r_ * X2_N0 * xe_, xe_, vr_); xc_ += o_; xs_ += s_
                 if xe_ % 4 == 0:
                     for i_, s_ in enumerate(xs_):
                         for k_ in range(0, xe_, 4):
@@ -2197,7 +3017,7 @@ def main():
                     else: xc_ += xcorps0_[xpos_:xsuiv_]
                     xpos_ = xsuiv_
                 xnv_ = GRF_X + len(blob)
-                blob += struct.pack('<%dh' % xhn_, *[xnouv_[v_] for v_ in xd_l]) + bytes(xc_)
+                blob += struct.pack('<%dh' % xhn_, *[xnouv_[v_] for v_ in xd_l]) + bytes(xc_); xhdr_ = list(xd_l)
                 assert max(xnouv_.values()) < 0x8000, hex(xu_); xtaille_ = xfin_
                 xtxt_ = "banque : %d decalages, %d groupes de %d x %d o prolonges, %x o -> %x o" % (xhn_, xng_, X2_N0, xe_, xfin_, xd0_ + len(xc_))
             elif xg_.startswith('dec:'):              # en-tete de decalages (mots signes relatifs a la table)
@@ -2209,8 +3029,14 @@ def main():
                 xavant_ = bytes(xlit_(-xav_, xav_)) if xav_ else b''; xcorps_ = bytes(xlit_(xh_, xap_ - xh_))
                 assert len(xavant_) == xav_ and len(xcorps_) == xap_ - xh_, hex(xu_)
                 blob += xavant_; xnv_ = GRF_X + len(blob)
-                blob += struct.pack('<%dh' % X2_N, *[xtr_(v_) for v_ in xmots_]) + xcorps_; xtaille_ = xap_
-                xtxt_ = "en-tete de decalages, %x o avant, %x o de corps" % (xav_, xap_ - xh_)
+                xbm_ = x2_blocs_max(xu_, xlit_, xh_)   # (L3, pas 2) blocs MAX a la suite du corps recopie
+                xmots_ = [xtr_(v_) for v_ in xmots_]; xsuite_ = b''
+                for id_, bb_ in sorted(xbm_.items()):
+                    xsuite_ += bytes((len(xcorps_) + len(xsuite_)) & 1)
+                    xmots_[id_] = 2 * X2_N + len(xcorps_) + len(xsuite_); xsuite_ += bb_
+                assert max(xmots_) < 0x8000, hex(xu_)
+                blob += struct.pack('<%dh' % X2_N, *xmots_) + xcorps_ + xsuite_; xtaille_ = xap_
+                xtxt_ = "en-tete de decalages, %x o avant, %x o de corps%s" % (xav_, xap_ - xh_, ', blocs MAX %s (%d o)' % (' '.join('$%x' % k_ for k_ in sorted(xbm_)), len(xsuite_)) if xbm_ else '')
                 if xg_.endswith(':ptr'):               # (L1) table atteinte par des pointeurs de DONNEES (T_614E00[langue])
                     _, _, _, xbo_ = x2_lieu_(0x614E00, False); xb1_ = x2_lieu_(0x614E20, False)[3]
                     assert xbo_ and xb1_ and xbo_[0] is xb1_[0] and xbo_[1] < xb1_[1], "X2_TABLES : T_614E00 / T_614E20"
@@ -2231,9 +3057,101 @@ def main():
                 xnv_ = GRF_X + len(blob)
                 blob += b''.join(bytes(xlit_(32 * (h_ if h_ < 32 else h_ & 0x1F), 32)) for h_ in range(X2_N))
                 xtaille_ = X2_N0 * 32; xtxt_ = "48 lignes de 32 o, lignes $20-$2F = lignes 0-15"
+            elif xg_.startswith('zone:'):             # (L3, M2) table rel16 recopiee en T4 (lot F), en-tete agrandi
+                # zone:ADR:K[:s][:ptr=TABLE] : K entrees ajoutees ; s = decalages SIGNES (lecteur ADDA.W : < $8000) ; ptr = table
+                # d'Upper de pointeurs de DONNEES (par langue) vers celle-ci, a rediriger (pas de constante de code)
+                # (L3, pas 4) zone:dec:K… : copie posee a la suite de la ZONE DES DECORS (68K directe sous la plage du talon
+                # CONV, comme l'original : meme chemin « < debut » pour les pointeurs que les natifs en tirent) au lieu de T4
+                # (L3, pas 4) autre0 : la case 0 (langue 0) d'un ptr= peut etre dans une autre feuille que la reference (voir plus bas)
+                xop_ = xg_.split(':'); xdec_ = xop_[1] == 'dec'; xz_ = 0 if xdec_ else int(xop_[1], 16); xk_ = int(xop_[2]); xn0_ = xd_['n0']
+                xsg_ = 's' in xop_[3:]; xpt_ = [int(o_[4:].split('@')[0], 16) for o_ in xop_[3:] if o_.startswith('ptr=')]
+                # (L3, 16/11, conv_etude §3 C) ptr=TABLE@SITErN : SITE = va d'Upper du lecteur de la case (MOVEA.L ... ,AN ; JSR
+                # CONV_AN), pour le jumeau de chemin (CONV_JUMEAU=1)
+                xjs_ = {int(o_[4:].split('@')[0], 16): tuple(int(x_, 16) for x_ in o_.split('@')[1].split('r'))
+                        for o_ in xop_[3:] if o_.startswith('ptr=') and '@' in o_}
+                assert (xdec_ or 0x710000 <= xz_ < 0x800000) and xe_ == 2 and xk_ >= 0, hex(xu_)
+                xh0_ = list(struct.unpack('<%dH' % xn0_, bytes(xlit_(0, 2 * xn0_))))
+                assert min(v_ for v_ in xh0_ if v_) == 2 * xn0_ and (max(xh0_) < 0x8000 or not xsg_), "T_%x : en-tete inattendu" % xu_
+                # fin du corps recopie : comme agrandit_max d'Upper MAX, dernier decalage + $400 (aucune hypothese sur le format)
+                xfin_ = max(xh0_) + 0x400
+                xcorps_ = bytes(xlit_(2 * xn0_, xfin_ - 2 * xn0_)); assert len(xcorps_) == xfin_ - 2 * xn0_, hex(xu_)
+                xbm_ = x2_blocs_max(xu_, xlit_, 2 * xn0_)   # {n° d'entree : octets}
+                assert all(xn0_ <= k_ < xn0_ + xk_ for k_ in xbm_), (hex(xu_), sorted(xbm_))
+                xh1_ = [v_ + 2 * xk_ if v_ else 0 for v_ in xh0_] + [0] * xk_; xsuite_ = b''
+                for k_, bb_ in sorted(xbm_.items()):
+                    xsuite_ += bytes((len(xcorps_) + len(xsuite_)) & 1)
+                    xh1_[k_] = 2 * (xn0_ + xk_) + len(xcorps_) + len(xsuite_); xsuite_ += bb_
+                assert max(xh1_) < (0x8000 if xsg_ else 0x10000), hex(xu_)
+                if xdec_:                              # (L3, pas 4) place fixe ZONE_DEC_FIN (haut de la fenetre des decors)
+                    assert ZONE_DECORS and FENETRES and TROUS and D4_TABLE and not xpt_ and not ZONE_DEC_COPIE, hex(xu_)
+                    ZONE_DEC_COPIE.append(struct.pack('<%dH' % (xn0_ + xk_), *xh1_) + xcorps_ + xsuite_)
+                    assert ZONE_DEC_FIN + len(ZONE_DEC_COPIE[0]) <= ZONE_DEC_FIN_MAX, "T_%x : copie de %d o > place $%x-$%x" % (xu_, len(ZONE_DEC_COPIE[0]), ZONE_DEC_FIN, ZONE_DEC_FIN_MAX)
+                    xz_ = ZONE_DEC_FIN; xnv_ = ZONE_TAG | xz_
+                else:
+                    X2_ZONE[xz_] = struct.pack('<%dH' % (xn0_ + xk_), *xh1_) + xcorps_ + xsuite_
+                    assert xz_ + len(X2_ZONE[xz_]) <= 0x800000, "T_%x : copie en T4 $%x au-dela de T4 ($%x o)" % (xu_, xz_, len(X2_ZONE[xz_]))
+                    xnv_ = ZONE_TAG | xz_
+                xtaille_ = xfin_
+                # (L3, 17/11, revue de mi-parcours §4 b) la dependance porte sur le FAIT : une case de pointeur de donnees lue
+                # par les natifs redirigee vers T4 exige le jumeau de chemin (sinon le talon CONV sort tot : cout change),
+                # ou la derogation nommee CONV_JUMEAU_SANS=diagnostic (temoin de la cause, hors de toute recette)
+                assert all('@' in o_ for o_ in xop_[3:] if o_.startswith('ptr=')), "T_%x : ptr=TABLE sans @SITErN (lecteur)" % xu_
+                xtxt_ = ''
+                for xp_ in xpt_:                       # pointeurs de donnees (une case par langue) -> adresse etiquetee en T4
+                    _, xpl_, _, xpb_ = x2_lieu_(xp_, False); assert xpb_, hex(xp_); xn_ = 0
+                    xv0_ = [struct.unpack_from('<I', xpb_[0], xpb_[1] + 4 * k_)[0] for k_ in range(4)]   # valeurs d'origine
+                    for k_ in range(4):
+                        if xv0_[k_] == xa_:
+                            struct.pack_into('<I', xpb_[0], xpb_[1] + 4 * k_, xnv_); xn_ += 1
+                    assert xn_ >= 1, "T_%x : aucun pointeur de T_%x ne la vise" % (xu_, xp_)
+                    assert CONV_JUMEAU or CONV_JUMEAU_SANS, "T_%x : pointeur de donnees redirige vers T4 sans jumeau de chemin (CONV_JUMEAU=1)" % xp_
+                    xtxt_ += "%s%d pointeur(s) de T_%x rediriges" % (' ; ' if xtxt_ else '', xn_, xp_)
+                    if CONV_JUMEAU:                    # (L3, 16/11) les natifs lisent ces cases : jumeau de chemin au lecteur
+                        assert xp_ in xjs_, "CONV_JUMEAU : T_%x sans site lecteur (ptr=TABLE@SITErN)" % xp_
+                        xsu_, xrg_ = xjs_[xp_]; xsv_ = g.neuf(xsu_)
+                        assert xsv_ is not None, "CONV_JUMEAU : lecteur Upper 0x%X non copie" % xsu_
+                        # (L3, 17/11, revue §1.A.1 et §4 a, etude CONV §3 C conditions 1 et 2) le jumeau rejoue UN chemin et ne
+                        # convertit rien : TOUTES les cases lues au site doivent etre etiquetees, et toutes leurs valeurs
+                        # d'origine dans la feuille de la reference. Les cases qui ne visent pas la table (langue 0 : copie
+                        # de 0x67E2A0) recoivent leur propre valeur DEJA CONVERTIE (fenetre PS2 -> 68K de la greffe, meme
+                        # calcul que la feuille du talon CONV) : meme cible et meme cout que l'original, aucun octet de T4
+                        assert FEN, "CONV_JUMEAU : fenetres de la greffe absentes (FENETRES=1 exige)"
+                        xw_ = [f_ for f_ in FEN if f_[0] <= xa_ < f_[1]]
+                        assert len(xw_) == 1, "CONV_JUMEAU : reference $%x hors des fenetres de la greffe" % xa_
+                        xlo_, xhi_, xy_ = xw_[0]
+                        for k_ in range(4):
+                            if xv0_[k_] == xa_: continue
+                            # (L3, pas 4) « autre0 » (declare dans x2_tables.tsv, decision a confirmer) : la case 0 seule peut
+                            # etre dans une autre fenetre (textes de fin : T_614E10[0] = copie X2 des citations) ; elle recoit
+                            # sa valeur convertie par SA fenetre : meme cible, mais le jumeau rejoue le chemin de la reference
+                            # (cout different pour la langue 0 seulement : structure 0 de T_6666a0, jamais vue)
+                            xw0_ = [f_ for f_ in FEN if f_[0] <= xv0_[k_] < f_[1]]
+                            if k_ == 0 and 'autre0' in xop_[3:] and len(xw0_) == 1 and xw0_[0] != (xlo_, xhi_, xy_):
+                                xc_ = ZONE_TAG | (xv0_[k_] - xw0_[0][0] + xw0_[0][2])
+                                struct.pack_into('<I', xpb_[0], xpb_[1] + 4 * k_, xc_)
+                                print("AVERTISSEMENT : T_%x[0] = $%x dans la fenetre $%x-$%x (autre que la reference) -> $%x (autre0)" % (xp_, xv0_[k_], xw0_[0][0], xw0_[0][1], xc_))
+                                xtxt_ += " ; [0] $%x -> $%x (autre0)" % (xv0_[k_], xc_)
+                                continue
+                            assert xlo_ <= xv0_[k_] < xhi_, "CONV_JUMEAU : T_%x[%d] = $%x hors de la feuille $%x-$%x de la reference" % (xp_, k_, xv0_[k_], xlo_, xhi_)
+                            xc_ = ZONE_TAG | (xv0_[k_] - xlo_ + xy_)
+                            struct.pack_into('<I', xpb_[0], xpb_[1] + 4 * k_, xc_)
+                            xtxt_ += " ; [%d] $%x -> $%x (deja convertie)" % (k_, xv0_[k_], xc_)
+                        xv1_ = [struct.unpack_from('<I', xpb_[0], xpb_[1] + 4 * k_)[0] for k_ in range(4)]
+                        assert all(v_ >= ZONE_TAG for v_ in xv1_), "CONV_JUMEAU : T_%x : case non etiquetee %s" % (xp_, ' '.join('%x' % v_ for v_ in xv1_))
+                        CONV_J.append((xsv_, xrg_, xa_))
+                        xtxt_ += " ; jumeau CONV au lecteur Upper 0x%X (va %x, A%d, chemin de $%x)" % (xsu_, xsv_, xrg_, xa_)
+                    else:
+                        print("AVERTISSEMENT : CONV_JUMEAU_SANS=%s : T_%x redirige vers T4 SANS jumeau (diagnostic, hors recette)" % (CONV_JUMEAU_SANS, xp_))
+                xtxt_ = "en T4 $%x : en-tete %d -> %d, %x o de corps, blocs MAX %s (%d o)%s" % (xz_, xn0_, xn0_ + xk_, len(xcorps_), ' '.join('%d' % k_ for k_ in sorted(xbm_)) or '-', len(xsuite_), (', ' + xtxt_) if xpt_ else '')
+            elif xg_.startswith('code:'):             # (L3, M1) table de SAUTS prolongee a la source (lot G)
+                xnv_, xtaille_, xtxt_ = x2_code_(xd_, xlit_)
             else: raise AssertionError("X2_TABLES : genre inconnu %s (T_%x)" % (xg_, xu_))
-            x2_sites.append(dict(d=xd_, a=xa_, nv=xnv_, taille=xtaille_, pas=xpas_))
-            print("X2_TABLES : T_%x (lot %s, %s %x, %s) -> %x (%d entrees ; 40-44 = suite, 45-46 = entree 0, 47 = entree 39)" % (xu_, xd_['lot'], 'Hyper' if xhyp_ else 'copie', xa_, xtxt_, xnv_, X2_N))
+            x2_sites.append(dict(d=xd_, a=xa_, nv=xnv_, taille=xtaille_, pas=xpas_, hdr=xhdr_))
+            print("X2_TABLES : T_%x (lot %s, %s %x, %s) -> %x%s" % (xu_, xd_['lot'], 'Hyper' if xhyp_ else 'copie', xa_, xtxt_, xnv_, '' if xg_.startswith('code:') else ' (%d entrees ; 40-44 = suite, 45-46 = entree 0, 47 = entree 39)' % X2_N))
+        for p_, (r_, n_, _, _) in bio_max().items():    # (L3, pas 3) perso_table (copie d'Upper 0x60AD90) : id -> rang de bio
+            o_ = exec_donnee(g, U_PERSO_TABLE + p_) - GRF_X
+            assert blob[o_] == {0x26: 0x00, 0x27: 0x1E}.get(p_, 0), 'perso_table[$%x] = $%x inattendu' % (p_, blob[o_])
+            blob[o_] = r_; print("X2_TABLES : perso_table[$%x] -> rang %d (bio, fichier %d)" % (p_, r_, n_))
         assert GRF_X + len(blob) <= FEN_DECORS[0], "X2_TABLES : bloc sur la fenetre des decors (%x)" % (GRF_X + len(blob))
         assert len(blob) - x2_debut_ <= X2_BUDGET, "X2_TABLES : %x o > budget %x (D6, 112 Ko)" % (len(blob) - x2_debut_, X2_BUDGET)
         assert 0xF18000 <= GRF_X + x2_debut_, "X2_TABLES : debut %x hors de la fenetre $F18000-$FE0000 (68K $410000-$4D7FFF)" % (GRF_X + x2_debut_)
@@ -2246,9 +3164,94 @@ def main():
         fins_images_t_, txt_ = fins_images_table(blob, x2nv_[0])
         assert GRF_X + len(blob) <= FEN_DECORS[0], "FINS_IMAGES : bloc sur la fenetre des decors (%x)" % (GRF_X + len(blob))
         print(txt_)
+    dec_t3_ = None
+    if DECORS_FAM:                                      # (decors E2) stage lot (jump tables) after the X2 tables, then T3
+        dec_x0_ = len(blob)
+        def dec_resout_(t_, nom_, dd_):
+            if nom_ == 'ORDRE' and DECORS_BASES_V == "ordre":                 # voie (c+) : talon d'ordre de la famille
+                return '%x' % (g.synth_place['ORDRE_F%d' % {'sfa2': 3, 'sfa1': 4}[DT.FAM_DE[dd_]]] + BASE)
+            if t_[0] == '@':                                                  # trampoline of a stage written in 68K
+                assert DECORS_68K, "DECORS_LISTE : $%02X uses %s : DECORS_68K=1 needed (inert trampoline otherwise)" % (dd_, t_)
+                return '%x' % (g.synth_place[t_[1:]] + BASE)
+            if t_[0] == 'f' and ':' in t_:                                    # family copy of a routine (fN:VA)
+                f_, va_ = t_[1:].split(':'); n_ = g.fam_neuf(int(f_), int(va_, 16))
+                assert n_ is not None, "DECORS_LISTE : %s : no family copy" % t_; return '%x' % (n_ + BASE)
+            return '#%x' % (int(t_, 16) // 2)                                # entry of an Upper stage
+        for xd_ in DT.tables_sauts(DT_ROWS, DECORS_LISTE, dec_resout_):
+            xa_, xlit_, _, _ = x2_lieu_(xd_['adr'], False)
+            while len(blob) % 16 != (xa_ & 15): blob += b'\0'
+            xnv_, xtaille_, xtxt_ = x2_code_(xd_, xlit_)
+            x2_sites.append(dict(d=xd_, a=xa_, nv=xnv_, taille=xtaille_, pas=None, hdr=None))
+            print("DECORS_FAM : %s T_%x (copie %x) -> %x : %s" % (xd_['nom'], xd_['u'], xa_, xnv_, xtxt_))
+        DJ_ = {3: 'sfa2', 4: 'sfa1'}
+        for f_, et_ in sorted(DC_ETATS.items()):        # state table of each copied head -> table of the family (code:2)
+            ls_ = DL_DONNEES[DJ_[f_]]; sec_ = DT.sections(ls_['lot'], ls_['base']); m_ = g.fam_valeurs.setdefault(f_, {})
+            for u_, n_ in DC.BIB.items():               # BIB2 / BIB3 of the family = sections of its lot, read in place
+                m_[u_] = DT.TAG | (ls_['base'] + sec_[n_][0])
+            assert struct.unpack_from('<H', ls_['lot'], 26)[0] == DC.AJOUT_S2, "lot %s : s2 addition != $%X" % (DJ_[f_], DC.AJOUT_S2)
+            for h_, (t_, en_) in sorted(et_.items()):
+                xa_, xlit_, _, _ = x2_lieu_(t_, False)
+                while len(blob) % 16 != (xa_ & 15): blob += b'\0'
+                vals_ = ' '.join('%x=%x' % (k_, g.fam_neuf(f_, e_) + BASE) for k_, e_ in enumerate(en_) if g.fam_neuf(f_, e_) is not None)
+                xd_ = dict(u=t_, e=4, genre='code:2', n0=2, R=1, valeurs=vals_)
+                xnv_, _, xtxt_ = x2_code_(xd_, xlit_); m_[t_] = xnv_
+                print("DECORS_FAM : family %d : head %x : state table T_%x -> %x : %s" % (f_, h_, t_, xnv_, xtxt_))
+            print("DECORS_FAM : family %d : BIB2 -> $%08X, BIB3 -> $%08X (sections of the %s lot)" % (f_, m_[0x6CF5F0], m_[0x6EF3F0], DJ_[f_]))
+        assert len(blob) - dec_x0_ <= DECORS_BUDGET, "DECORS_FAM : stage lot %x o > budget %x (D-D)" % (len(blob) - dec_x0_, DECORS_BUDGET)
+        assert GRF_X + len(blob) <= FEN_DECORS[0], "DECORS_FAM : data block over the stage window (%x)" % (GRF_X + len(blob))
+        print("DECORS_FAM : stage lot %d o (budget %d), data block end %x, %d o left before the stage window"
+              % (len(blob) - dec_x0_, DECORS_BUDGET, GRF_X + len(blob), FEN_DECORS[0] - GRF_X - len(blob)))
+        def dec_68k_(v_):                               # graft data address (PS2) -> 68K (data window)
+            w_ = [y_ + v_ - lo_ for lo_, hi_, y_ in FEN if lo_ <= v_ < hi_]; assert len(w_) == 1, hex(v_); return w_[0]
+        ray_ = {}
+        if DECORS_RAYONS:                               # (PLAN_SUPER) the game's ray pages, renumbered for each family
+            src_r_ = DT.pages_rayons(lambda u_, h_: x2_lieu_(u_, h_)[:2])
+            bs_r_ = {'upper': PLANS_UPPER[2], 'hyper': PLANS_HYPER[2]}
+            for jeu_, f_ in (('sfa2', 3), ('sfa1', 4)):
+                o_r_, n_r_ = DT.sections(DL_DONNEES[jeu_]['lot'], DL_DONNEES[jeu_]['base'])['BIB3']
+                np_ = n_r_ // DT.PAGE3
+                assert n_r_ % DT.PAGE3 == 0 and np_ + len(DT.RAYONS_ENTREES) <= 256, "DECORS_RAYONS : %s BIB3 : %d o" % (jeu_, n_r_)
+                cib_ = DL.RAYONS_TUILES.get(jeu_)
+                pg_, nom_, dc_, cop_ = DT.rayons_famille(src_r_, bs_r_, DT.BASES_FAM[f_][2], cib_[1] if cib_ else None)
+                ray_[jeu_] = dict(fam=f_, pages=tuple(range(np_, np_ + len(DT.RAYONS_ENTREES))), src=nom_, dc=dc_,
+                                  bib=bytes(DL_DONNEES[jeu_]['lot'][o_r_:o_r_ + n_r_]) + pg_, tuiles=None)
+                if cop_:                                # tiles copied from the game's planes (Hyper's, = Upper's : checked)
+                    fic_ = {'hyper': ("@HA_MAME_RO9@/hsfa_plans.bin", 0x3000000), 'upper': ("@HA_MAME_RO5@/hsfa_plans.bin", 0x4000000)}
+                    tt_ = {}
+                    for sn_, (fp_, a0_) in fic_.items():
+                        dd_ = open(fp_, 'rb').read(); su_ = [r_ for r_ in src_r_[sn_]]
+                        de_ = ((bs_r_[sn_] - bs_r_[nom_]) << 16)          # same ray page of the other source, codes shifted
+                        dcs_ = su_[0][0][0] - src_r_[nom_][0][0][0]
+                        tt_[sn_] = b''.join(dd_[a_ + de_ + dcs_ * 512 - a0_:a_ + de_ + dcs_ * 512 - a0_ + 512] for a_ in cop_)
+                    assert all(len(v__) == 512 * len(cop_) for v__ in tt_.values()) and tt_['hyper'] == tt_['upper'] and any(tt_['hyper']), \
+                        "DECORS_RAYONS : ray tiles of Hyper and Upper differ (or are empty)"
+                    ray_[jeu_]['tuiles'] = (cib_[0], cib_[1], cib_[2], tt_[nom_])
+        dec_t3_ = DT.compose_t3(DT_ROWS, lambda u_, h_: x2_lieu_(u_, h_)[:2], DL_DONNEES, set(DECORS_LISTE), dec_68k_,
+                                {j_: v_['pages'] for j_, v_ in ray_.items()} or None,
+                                E5P.Y_EMPLACEMENT if DECORS_OBJETS else None)
+        if ray_:                                        # family BIB3 copies after the T3 tables ; BIB3 constant -> copy
+            t3_r_ = bytearray(dec_t3_[0])
+            for jeu_, v_ in sorted(ray_.items()):
+                o_ = len(t3_r_); t3_r_ += v_['bib']; t3_r_ += bytes(-len(t3_r_) % 16)
+                assert DT.T3[0] + len(t3_r_) <= DT.T3[1], "DECORS_RAYONS : T3 full"
+                m_ = g.fam_valeurs[v_['fam']]; assert 0x6EF3F0 in m_, "DECORS_RAYONS : family %d BIB3 constant" % v_['fam']
+                m_[0x6EF3F0] = DT.TAG | (DT.T3[0] + o_); v_['t3'] = DT.T3[0] + o_
+                print("DECORS_FAM : DECORS_RAYONS : family %d : BIB3 copy %d pages (+ rays : pages %s, %s at T3 $%06X"
+                      % (v_['fam'], len(v_['bib']) // DT.PAGE3, ' '.join('$%02X' % p_ for p_ in v_['pages']),
+                         ("%s tiles copied to $%07X (%s), codes from $%X)" % (v_['src'], v_['tuiles'][1], v_['tuiles'][0], v_['dc'])) if v_['tuiles']
+                         else ("%s tiles, codes + $%X)" % (v_['src'], v_['dc'] & 0xFFFF)), DT.T3[0] + o_))
+            dec_t3_ = (bytes(t3_r_),) + tuple(dec_t3_[1:])
+        for l_ in dec_t3_[2]: print("DECORS_FAM : T3 " + l_)
+        print("DECORS_FAM : T3 $%06X-$%06X (%d o), %d tables" % (DT.T3[0], DT.T3[0] + len(dec_t3_[0]), len(dec_t3_[0]), len(dec_t3_[1])))
     T_D4 = None
     if FENETRES and TROUS and D4_TABLE:                   # fenetre des decors (T1b) : table D4 en tete
         assert GRF_X + len(blob) <= FEN_DECORS[0], "bloc de donnees sur la fenetre des decors (%x)" % (GRF_X + len(blob))
+        if ZONE_DEC_COPIE:                             # (L3, pas 4) copie « zone:dec » dans le remplissage sous la fenetre des decors
+            o_ = FEN_DECORS[0] - 0x1000 - GRF_X; y_ = [y for lo, hi, y in FEN if lo <= GRF_X + o_ < hi]
+            assert len(blob) <= o_ and y_ == [y_[0]] and y_[0] + GRF_X + o_ - [lo for lo, hi, y in FEN if lo <= GRF_X + o_ < hi][0] == ZONE_DEC_FIN, "zone:dec : bloc jusqu'a %x" % (GRF_X + len(blob))
+            assert len(ZONE_DEC_COPIE[0]) <= 0x1000
+            blob += bytes(o_ - len(blob)) + ZONE_DEC_COPIE[0]
+            print("zone:dec : %d o en 68K $%X (PS2 $%X, sous la fenetre des decors)" % (len(ZONE_DEC_COPIE[0]), ZONE_DEC_FIN, GRF_X + o_))
         blob += bytes(FEN_DECORS[0] - GRF_X - len(blob)); T_D4 = GRF_X + len(blob); blob += table_d4()
         if ZONE_DECORS:                               # (e31) repertoire de la zone apres la table D4
             assert len(blob) == FEN_DECORS[0] - GRF_X + ZONE_REP
@@ -2278,7 +3281,7 @@ def main():
         struct.pack_into('<II', mod, f9, (w1 & 0xffff0000) | (((cible + 0x8000) >> 16) & 0xffff), (w2 & 0xffff0000) | (cible & 0xffff))
         patchs.append(dict(type='constante', site=hex(f9), avant=hex(old), apres=hex(cible), quoi=quoi))
     if x2_sites:                                       # (ro9a38, L1 : X2 v2) constantes lui/addiu des tables -> copies prolongees
-        xpl_ = sorted((n_, n_ + b_ - a_) for a_, b_, n_ in g.place)   # code d'Upper copie (fichier du module)
+        xpl_ = sorted([(n_, n_ + b_ - a_) for a_, b_, n_ in g.place] + [(n_, n_ + b_ - a_) for _, a_, b_, n_ in g.place_fam])   # code d'Upper copie (fichier du module) ; (decors E2) + copies de famille
         xall_ = collections.defaultdict(list)         # toutes les constantes lui/addiu adjacentes (meme registre) des copies
         for xd0_, xd1_ in xpl_:
             for xc_ in range(xd0_, xd1_ - 4, 4):
@@ -2316,7 +3319,10 @@ def main():
             for xc_ in xvu_:
                 const_(xc_, xnv_, "X2_TABLES : T_%x (%x) -> copie prolongee %x (%d entrees), lecteur copie d'Upper" % (xu_, xa_, xnv_, X2_N))
             xint_ = []
-            if xd_['tous']:                            # (L1) constantes interieures ]T, T + taille[
+            assert not xd_['genre'].startswith('code:') or len(xvu_) + len(xd_['hyper']) >= 1, "X2_TABLES : T_%x : aucun lecteur redirige" % xu_
+            # (L3) genres code / zone : une constante interieure vise une AUTRE table (voisine, ou au-dela de la fin mesuree) :
+            # ses lecteurs lisent l'original, inchange
+            if xd_['tous'] and not xd_['genre'].startswith(('code:', 'zone:')):   # (L1) constantes interieures ]T, T + taille[
                 for xv_, xcs_ in sorted(xall_.items()):
                     if not (xa_ < xv_ < xa_ + s_['taille']) or xv_ in xdebuts_: continue
                     if xv_ in xd_['gardes']:
@@ -2340,6 +3346,52 @@ def main():
                 assert xold_ == xa_, "X2_TABLES : T_%x : lecteur d'Hyper %x vise %x" % (xu_, xh_ + BASE, xold_)
                 const_(xh_, xnv_, "X2_TABLES : T_%x : lecteur d'Hyper %x -> copie prolongee %x (L2)" % (xu_, xh_ + BASE, xnv_))
                 print("X2_TABLES : T_%x : lecteur d'Hyper %x redirige -> %x (L2)" % (xu_, xh_ + BASE, xnv_))
+        xg_l_ = [s_ for s_ in x2_sites if s_['d']['genre'].startswith('code:')]
+        if xg_l_:                                      # (L3, M1) table de sauts d'ORIGINE abandonnee (plus aucun lecteur) :
+            # un mot de garde $FFFFFFFF y est pose. Sans lui, la table qui la precede dans le module n'est plus bornee
+            # (read_jump_table s'arrete a la table suivante REFERENCEE) et s'allonge (mesure : T_5b3e30 4 -> 10 entrees,
+            # T_de9420 4 -> 91...). Place, pour rendre a la table precedente sa taille exacte : en T si le mot d'avant
+            # est non nul ; en T + 4 s'il est nul (la precedente finit par un trou : read_jump_table lit alors un mot de
+            # plus, T[0] ; mesure : T_5b5198 7, T_5b59c0 5). Controle : aucune constante lui (+ addiu a 8 instructions au
+            # plus, meme registre) du code du module, des copies et de la zone 2 ne vise encore la table.
+            xc1_ = struct.unpack_from('<I', mod, 12)[0]; xref_ = set()
+            for xz0_, xz1_ in ((0x590, xc1_), (Z2_0, g.z2_fin)):
+                xw_ = struct.unpack_from('<%dI' % ((xz1_ - xz0_) // 4), mod, xz0_)
+                for i_, w_ in enumerate(xw_):
+                    if w_ >> 26 != 0x0f: continue
+                    r_ = (w_ >> 16) & 31
+                    for w2_ in xw_[i_ + 1:i_ + 9]:
+                        if w2_ >> 26 == 0x09 and (w2_ >> 21) & 31 == r_:
+                            xref_.add((((w_ & 0xffff) << 16) + ((w2_ & 0xffff) - (0x10000 if w2_ & 0x8000 else 0))) & 0xffffffff); break
+            for s_ in xg_l_:
+                xa_ = s_['a']; assert xa_ not in xref_, "X2_TABLES : T_%x (%x) encore visee par le code : garde impossible" % (s_['d']['u'], xa_)
+                s_['garde'] = xa_ if struct.unpack_from('<I', mod, xa_ - BASE - 4)[0] else xa_ + 4
+                assert s_['garde'] == xa_ or struct.unpack_from('<I', mod, xa_ - BASE)[0], hex(xa_)
+            for s_ in xg_l_:
+                long_(s_['garde'], 0xFFFFFFFF, "X2_TABLES (L3, lot G) : T_%x d'origine abandonnee (lecteurs rediriges vers %x) : garde en T + %d" % (s_['d']['u'], s_['nv'], s_['garde'] - s_['a']))
+            print("X2_TABLES : lot G : %d tables d'origine marquees $FFFFFFFF (aucune reference restante)" % len(xg_l_))
+        if dec_t3_:                                    # (decors E2) readers of the unified tables -> T3 (constant only)
+            for t_ in dec_t3_[1]:
+                r_ = t_['r']; xa_, nv_ = t_['a'], t_['nv']; n_ = 0
+                for xh_ in r_['hyper']:                # Hyper native readers (lui / addiu of the module, file address)
+                    xw1_, xw2_ = struct.unpack_from('<II', mod, xh_)
+                    xold_ = (((xw1_ & 0xffff) << 16) + ((xw2_ & 0xffff) - (0x10000 if xw2_ & 0x8000 else 0))) & 0xffffffff
+                    assert xold_ == xa_, "DECORS_FAM : %s : Hyper reader %x points to %x" % (r_['nom'], xh_ + BASE, xold_)
+                    const_(xh_, nv_, "DECORS_FAM : %s T_%x : Hyper reader %x -> T3 %x" % (r_['nom'], xa_, xh_ + BASE, nv_)); n_ += 1
+                if not r_['hyper']:
+                    for xc_ in xall_.get(xa_, ()):
+                        const_(xc_, nv_, "DECORS_FAM : %s T_%x (%x) -> T3 %x, reader copied from Upper" % (r_['nom'], r_['u'], xa_, nv_)); n_ += 1
+                    for xc_ in (xall_.get(xa_ + 2, ()) if t_['deux'] else ()):   # second word of a 2-word entry : copy + 2
+                        const_(xc_, nv_ + 2, "DECORS_FAM : %s T_%x + 2 -> T3 %x + 2" % (r_['nom'], r_['u'], nv_)); n_ += 1
+                    # no other constant of the copied code may point INSIDE the original (it would read it with $100 >= $50),
+                    # except into the body of a table with an offset header (direct pointer into data, read as before)
+                    for xv_, xcs_ in sorted(xall_.items()):
+                        if xa_ < xv_ < xa_ + t_['taille'] and not (t_['deux'] and xv_ == xa_ + 2) and xv_ not in {u_['a'] for u_ in dec_t3_[1]}:
+                            assert r_['genre'].startswith('dec') and xv_ >= xa_ + 2 * DT.N0, \
+                                "DECORS_FAM : %s : constant %x (T + $%X) in %s not redirected" % (r_['nom'], xv_, xv_ - xa_, ' '.join('%x' % c_ for c_ in xcs_))
+                            print("DECORS_FAM : ATTENTION %s : constant %x (T + $%X, body) kept in %s (reads the original body, unchanged)" % (r_['nom'], xv_, xv_ - xa_, ' '.join('%x' % c_ for c_ in xcs_)))
+                assert n_ >= 1, "DECORS_FAM : %s : no reader redirected" % r_['nom']
+                print("DECORS_FAM : %s : %d constant(s) -> T3 %x" % (r_['nom'], n_, nv_))
     if fins_images_t_ is not None:                      # (fins_restes) LEA T_674C00 des lecteurs du module des fins -> FINS_IMAGES
         x2v_ = {s_['nv'] for s_ in x2_sites if s_['d']['u'] == FINS_IMAGES_U}
         for us_ in FINS_IMAGES_SITES:
@@ -2379,6 +3431,9 @@ def main():
     long_(0x5B5E88, g.synth_place['scene4_mode'] + BASE, "scene A5+4=4 : aiguillage par le mode (ARCADE -> Upper 0x261560)")
     if COMBAT_HYPER:
         jal_(H_SITE_KO_COMPTE, g.synth_place['ko_compte'] + BASE, "K.O. d'Hyper 0x9C940 : comptage des victoires -> ARCADE : Upper 0x269340 (masque des battus, dernier combat), sinon 0x9D240")
+    if COMBAT_HYPER and (DECORS_RESULT or RESULT_COUCHES):   # scene A5+4 = $E (RESULT du VERSUS)
+        assert struct.unpack_from('<I', mod, 0x5B5E9C - BASE)[0] == H_SCENEE + BASE, "DECORS_RESULT / RESULT_COUCHES : scene E entry"
+        long_(0x5B5E9C, g.synth_place['result'] + BASE, "scene A5+4=$E (RESULT du VERSUS) : %s, puis Hyper 0x%X" % (' ; '.join((['decor importe -> scroll1 $%X et $32(A5) = $%X' % (RESULT_S1, RESULT_ORDRE)] if DECORS_RESULT else []) + (['decor d Upper ou importe -> bases d Hyper %s' % ' '.join('$%X' % b_ for b_ in PLANS_HYPER)] if RESULT_COUCHES else [])), H_SCENEE))
     if COMBAT_HYPER and PLANS and CONT_SORTIE:          # (e46) scene A5+4 = 2 : bases d'Hyper en ARCADE (apres CONTINUE)
         assert struct.unpack_from('<I', mod, 0x5B5E84 - BASE)[0] == H_SCENE2 + BASE
         long_(0x5B5E84, g.synth_place['scene2_bases'] + BASE, "scene A5+4=2 (selection d'Hyper) : ARCADE -> bases de plans d'Hyper puis Hyper 0x%X" % H_SCENE2)
@@ -2692,18 +3747,41 @@ def main():
                 decisions={hex(f): [d[0]] + ([hex(d[1]) if isinstance(d[1], int) else d[1]] if len(d) > 1 and d[1] is not None else []) + [Pl.raison[f]] for f, d in Pl.dec.items() if f in Pl.refs or f in Pl.atteint})
     if x2_sites:                                       # (L1) releve des tables prolongees (preuve P2 : l1_max_greffe/essais/x2_neutre.py)
         info['x2'] = [dict(upper=hex(s_['d']['u']), table=hex(s_['a']), copie=hex(s_['nv']), genre=s_['d']['genre'], e=s_['d']['e'],
-                           n0=s_['d']['n0'], rangs=s_['d']['R'], taille=hex(s_['taille']), lot=s_['d']['lot'], valeurs=s_['d']['valeurs'])
+                           n0=s_['d']['n0'], rangs=s_['d']['R'], taille=hex(s_['taille']), lot=s_['d']['lot'], valeurs=s_['d']['valeurs'],
+                           **({'entete': s_['hdr']} if s_['hdr'] and MAX_ARCADE else {}))   # (L3) banque : en-tete d'ORIGINE (pose_copie)
                       for s_ in x2_sites]
     if DECORS_LOTS:                                    # (E1) lots served (record)
         info['decors_lots'] = [dict(jeu=j_, famille=d_['fam'], base=hex(d_['base']), taille=len(d_['lot']), decors=d_['nb'], premier_100=hex(d_['p100']),
                                     codes_e0=[hex(d_['code0']), hex(d_['code0'] + len(d_['obj']) // DL.T - 1)], md5_lot=d_['md5'])
                                for j_, d_ in sorted(DL_DONNEES.items())]
+    if dec_t3_:                                        # (decors E2) T3 tables (served by the translator, HSFA_GREFFE_ZONES_PLUS)
+        open(os.path.join(P_, 'zone_t3.bin'), 'wb').write(dec_t3_[0])
+        info['decors_fam'] = dict(liste=['%02x' % d_ for d_ in DECORS_LISTE], t3=dict(debut=hex(DT.T3[0]), taille=len(dec_t3_[0])),
+                                  tables=[dict(nom=t_['r']['nom'], upper=hex(t_['r']['u']), table=hex(t_['a']), t3=hex(t_['nv'] & 0xFFFFFF)) for t_ in dec_t3_[1]],
+                                  donnees_base=hex(DECORS_DONNEES_BASE),
+                                  copies_famille=[[f_, hex(a_), hex(b_), hex(g_)] for f_, a_, b_, g_ in g.place_fam],
+                                  valeurs_famille={str(f_): {hex(k_): hex(v_) for k_, v_ in m_.items()} for f_, m_ in g.fam_valeurs.items()})
+        if ray_: info['decors_fam']['rayons'] = {j_: dict(famille=v_['fam'], pages=v_['pages'], source=v_['src'], decalage=hex(v_['dc'] & 0xFFFF), bib3=hex(v_['t3'])) for j_, v_ in ray_.items()}
+        if DECORS_LISTE:                               # (decors jalon B, core patch 0037) entry "bases_import" of the core config,
+            # written by paquet_fbneo.py : imported-stage flag ($FE10(A5), bit 7), family byte ($FE12(A5)), Upper stage bases
+            # of the stubs (PLANS_DECOR_U), then the bases of each family in the order of $FE12 (0 : family 3, 1 : family 4)
+            info['decors_fam']['bases_import'] = '%x,80,%x;%s;%s' % (0xFF8000 + FLAG_DECOR - 0x10000, 0xFF8000 + FLAG_FAMILLE - 0x10000,
+                ','.join('%x' % b_ for b_ in PLANS_DECOR_U), ';'.join(','.join('%x' % b_ for b_ in DT.BASES_FAM[f_]) for f_ in (3, 4)))
+    for xz_, b_ in sorted(X2_ZONE.items()):            # (L3, M2) tables du lot F, posees en T4 par integre_max_ro9.image()
+        open(os.path.join(P_, 'x2_zone_%06x.bin' % xz_), 'wb').write(b_)
+    if X2_ZONE: info['x2_zone'] = {'%06x' % xz_: len(b_) for xz_, b_ in sorted(X2_ZONE.items())}
     json.dump(info, open(os.path.join(P_, 'greffe.json'), 'w'), indent=1)
     A_ = assets_json(g, plages, os.path.join(P_, 'assets.json'), {SITE_PERSO_J1: 0}); banques(A_, os.path.join(P_, 'banques_hx'))
     if os.environ.get("MAX_PERSOS"): max_banques(os.path.join(P_, 'banques_hx'), P_)   # (L2) tuiles et banques des MAX
     if DECORS_LOTS:                                    # (E1) AFTER max_banques (fait_gfx_max : MAX codes beyond f545 at its entry)
-        for n_, (a_, b_) in DL.prolonge_e0(DL_DONNEES, os.path.join(P_, 'banques_hx')).items(): print("DECORS_LOTS : %s.bin %d -> %d entries" % (n_, a_, b_))
-        print("DECORS_LOTS : tiles -> %s" % DL.tuiles(DL_DONNEES, P_))
+        if DECORS_OBJETS:                              # (E3) local OBJ codes of the lots -> slot 5 (f<N>), f545 left alone
+            e5_ = {DL_DONNEES[j_]['code0'] + k_: DL.OBJ_ADR[j_] // DL.T + k_ for j_ in sorted(DL_DONNEES) for k_ in range(len(DL_DONNEES[j_]['obj']) // DL.T)}
+            a_, b_ = E5P.pose(os.path.join(P_, 'banques_hx'), e5_)
+            print("DECORS_OBJETS : slot 5 : f%d.bin %d -> %d entries (%s), f545 not extended" % (E5P.N, a_, b_,
+                  ', '.join('%s $%04X-$%04X' % (j_, d_['code0'], d_['code0'] + len(d_['obj']) // DL.T - 1) for j_, d_ in sorted(DL_DONNEES.items()))))
+        else:
+            for n_, (a_, b_) in DL.prolonge_e0(DL_DONNEES, os.path.join(P_, 'banques_hx')).items(): print("DECORS_LOTS : %s.bin %d -> %d entries" % (n_, a_, b_))
+        print("DECORS_LOTS : tiles -> %s" % DL.tuiles(DL_DONNEES, P_, [v_['tuiles'] for j_, v_ in sorted(ray_.items()) if v_['tuiles']] if DECORS_FAM and ray_ else ()))
     env = dict(MODULE='ro9', TRAVAIL=os.path.join(P_, 'b9'), XDATA='@HA_XDATA@',
                HSFA_GREFFE_ASSETS=os.path.join(P_, 'assets.json'),
                MODULE_FICHIER=os.path.join(P_, 'ro9a_module.bin'), GREFFE_C0='%x' % g.g0, GREFFE_Z2='%x:%x' % (Z2_0, g.z2_fin),
@@ -2711,17 +3789,33 @@ def main():
                HSFA_GREFFE_DONNEES=os.path.join(P_, 'greffe_donnees.bin'), HSFA_GREFFE_X='%x' % GRF_X, HSFA_GREFFE_Y='%x' % GRF_Y,
                HSFA_GREFFE_PTRS=os.path.join(P_, 'greffe_ptrs.txt'))
     if Y2: env['HSFA_GREFFE_Y2'] = '%x:%x' % Y2
+    if MAX_CRIS_VERSION: env['HSFA_SON_DONNEES'] = son_donnees_max(P_)   # (L3, pas 4) cris des MAX par la version ($102)
     # (e31, ro9a23 = traducteur v154 = v153 + AIG_D1 cible, agent sakura_hadoken) aiguillages a index garde (semantique PS2)
     # aux 2 sites d'Hyper 0x181d20 (Hadoken de Sakura Z3 S-ISM rouge) et 0x2ef020 (palette des boules de type 0 hors X-ism) ;
     # AIG_D1=0 : v153 (ro9a22) a l'octet
+    if bio_max() or fin_max(): env['ANIM_CACHE'] = os.path.join(P_, 'anims_max')   # (L3, pas 3) fichiers de bio des MAX (assets_natifs.fichier)
+    if bio_max() or fin_max(): env['HSFA_ANIM_HORS'] = anims_hors_max()   # (L3, 16/11) bio des MAX en T4, hors du bloc des natifs
+    if CONV_J: env['CONV_JUMEAUX'] = ','.join('%x:%x:%x' % j_ for j_ in CONV_J)   # (L3, 16/11) jumeaux de chemin CONV
+    # (L3, 21/11, relecture F3) MAX_ARCADE / MAX_BIO lus aussi par le traducteur (integre_max_ro9) : ecrits dans env.sh (seulement
+    # quand ils valent 1 : constructions sans eux inchangees) ; le traducteur s'arrete s'ils manquent alors que greffe.json a « x2_zone »
+    for k_ in ('MAX_ARCADE', 'MAX_BIO', 'MAX_FINS', 'MAX_FINS_PAL', 'MAX_CRIS_VERSION'):
+        if os.environ.get(k_) == '1': env[k_] = '1'
+    if MAX_FINS_PAL: env['MAX_AMORCES_4B'] = ','.join('%x' % s_ for s_ in AMORCES_4B)   # (L3, pas 4) lu par integre_max_ro9.amorces
     env['AIG_D1'] = os.environ.get('AIG_D1', '1')
     if env['AIG_D1'] != '0': env['AIG_D1_SEUL'] = os.environ.get('AIG_D1_SEUL', '181d20,2ef020')
     if FENETRES: env['HSFA_GREFFE_FEN'] = ','.join('%x:%x:%x' % f for f in FEN); env['HSFA_GREFFE_Y'] = '%x' % FEN[0][2]
     assert ZONE_DECORS or not MAX_ZONES, 'MAX_ZONES=1 exige ZONE_DECORS=1'
     if ZONE_DECORS:
-        env['HSFA_ZONES_68K'] = '%x-%x' % ZONE_CORPS
+        env['HSFA_ZONES_68K'] = '%x-%x' % (DECORS_ZONE68 if DECORS_FAM else ZONE_CORPS)   # (decors E2, D-C) one zone with T3
         if MAX_ZONES: env['HSFA_ZONES_68K'] += ''.join(',%x-%x' % z_ for z_ in ZONES_MAX)   # (L2) T4 / T5
         env['HSFA_GREFFE_ZONE'] = '%x:%s:%s' % (ZONE_CORPS[0], os.path.join(P_, 'zone_decors.bin'), os.path.join(P_, 'zone_decors_ptrs.txt'))
+    if dec_t3_:                                        # (decors E2) T3 served as ext_668000.bin ; image data base fixed (D-A)
+        env['HSFA_GREFFE_ZONES_PLUS'] = '%x:%s' % (DT.T3[0], os.path.join(P_, 'zone_t3.bin'))
+        env['HSFA_DATA_BASE_MIN'] = '%x' % DECORS_DONNEES_BASE
+        # the original tables keep their bound for the translator (a table ends at the next REFERENCED one : without
+        # this, Hyper's code pointer table T_5C87B0 ran into ROUND and changed form)
+        env['HSFA_REFS_PLUS'] = ','.join('%x' % t_['a'] for t_ in dec_t3_[1])
+        if DECORS_68K: env['HSFA_DECORS_68K'] = os.path.join(P_, 'greffe.json')   # (A7) 68K of the stages, written by the translator
     open(os.path.join(P_, 'env.sh'), 'w').write(''.join('export %s=%s\n' % kv for kv in env.items()))
     print("greffe %s : %d routines, MIPS %d o ; zone Z80 [%#x, %#x) %d o ; zone 2 [%#x, %#x) %d o ; donnees : %d copiees (%d o), %d reutilisees, %d ptr code"
           % (nom, len(routines), info['mips'], g.g0, Z80_1, info['zone_z80'][2], Z2_0, g.z2_fin, info['zone2'][2], len(copie), len(blob), len(reutil), len(ptr_code)))

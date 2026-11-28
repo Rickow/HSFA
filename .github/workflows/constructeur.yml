@@ -62,6 +62,7 @@ jobs:
           sha256sum natifs/*/* | tee natifs/SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
+          retention-days: 7   # (28/11) stockage Actions du depot prive plein : artefacts gardes 7 jours
           name: natifs
           path: natifs/
           if-no-files-found: error
@@ -117,6 +118,14 @@ jobs:
           dist/${{ matrix.exe }} -c "import numpy, zlib, json; print(numpy.__version__, 'sans tkinter')"
       - name: L'executable repond comme un vrai python (PYTHONPATH, dossier courant, codes de sortie, aucune attente d'Entree)
         run: python tools/constructeur/test_windows.py --parties interprete --exe "dist/${{ matrix.exe }}"
+      - name: Decors importes (etape decors) -- entrees FABRIQUEES, aucune donnee de jeu ; conversion deux fois (determinisme), empreintes communes aux systemes, controle et contre-essais (python puis l'executable) -- BLOQUANT
+        run: |
+          python tools/decors/integration/test_lots.py
+          "dist/${{ matrix.exe }}" tools/decors/integration/test_lots.py
+      - name: Plan du constructeur avec la recette par defaut a decors (vars_ro9a51, DECORS_LOTS=1 -> module_ro2, decors) et sans decors (vars_ro9a50 par HA_VARS)
+        run: |
+          python scripts/construction/test_plan.py
+          HA_VARS="$(cat tools/greffe-arcade/construction/ro9a41/greffe/vars_ro9a50.txt)" python scripts/construction/test_plan.py
       - name: Paquet (executable, guide, licences, empreinte)
         run: |
           P="hsfa-constructeur-${{ matrix.cible }}"
@@ -130,6 +139,7 @@ jobs:
           cat "$P.zip.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
+          retention-days: 7   # (28/11) stockage Actions du depot prive plein : artefacts gardes 7 jours
           name: hsfa-constructeur-${{ matrix.cible }}
           path: paquet/*.zip*
           if-no-files-found: error

@@ -39,5 +39,11 @@ Compilation croisée aarch64 (Cortex-A35) : [`tools/rocknix/build.sh`](../../too
    `/storage/roms/bios/fbneo/hsfa/` : `hsfa_flux_table.txt` et `Y_DATA.BIN` (conseillé : il tient sur une carte
    FAT32), ou `anthology.iso`, ou `ydata.txt`.
 
+**CPU clock** (option du cœur, patch 0038, depuis la v0.1.13) : la laisser sur **Auto**, le défaut : Hyper + Arcade fait
+alors tourner son 68000 à 140 % (horloge écrite dans son zip par la construction), les autres jeux à
+100 %. L'option a été renommée (clé `fbneo-hsfa-cpu-clock`) : une valeur réglée avec un ancien cœur est ignorée. Toute
+valeur choisie remplace l'horloge du jeu ; un appareil lent peut choisir 100 % (140 % a tenu sur un Raspberry Pi 3B et
+sur une Retroid).
+
 Choisir le cœur 16:9 pour un jeu : options du jeu → **Advanced Game Options → Emulator / Core =
 `retroarch / fbneo_hsfaws`** ; pour tout le système : **Per System Advanced Configuration**.

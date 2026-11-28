@@ -41,7 +41,7 @@ grows with the window.
 
 Games (`--jeux` / `--games`, one check box per game in the window): SFA3, Upper, Hyper, Upper MAX (greyed until a PSP
 ISO is given, ticked when one is) and Hyper + Arcade (experimental graft; its version is the one `hsfa_build.py` sets,
-`HA_ETAT` and its recipe). Hyper + Arcade MAX is not offered: it needs core patch 0033, absent from the published cores.
+`HA_ETAT` and its recipe). Hyper + Arcade MAX is not offered yet: the MAX variant will come, consolidated, in a coming version.
 Without `--jeux` nothing changes: `sfa3,upper,hyper`, plus `uppermax` with `--psp`. What a choice pulls in is read from
 `hsfa_build.py`'s own plan (`Construction.etapes()`, built in a throwaway folder: the output folder is never touched)
 and shown as it is: a game whose zip is made too is ticked and greyed, « needed by … » (Hyper + Arcade builds Upper and
@@ -87,8 +87,8 @@ fenêtre.
 
 Jeux (`--jeux` / `--games`, une case par jeu dans la fenêtre) : SFA3, Upper, Hyper, Upper MAX (grisée tant qu'aucune
 ISO PSP n'est donnée, cochée quand elle l'est) et Hyper + Arcade (greffe expérimentale ; sa version est celle que fixe
-`hsfa_build.py`, `HA_ETAT` et sa recette). Hyper + Arcade MAX n'est pas proposé : il demande le patch 0033 du cœur,
-absent des cœurs publiés. Sans `--jeux`, rien ne change : `sfa3,upper,hyper`, plus `uppermax` avec `--psp`. Ce qu'un
+`hsfa_build.py`, `HA_ETAT` et sa recette). Hyper + Arcade MAX n'est pas encore proposé : la variante MAX viendra,
+consolidée, dans une prochaine version. Sans `--jeux`, rien ne change : `sfa3,upper,hyper`, plus `uppermax` avec `--psp`. Ce qu'un
 choix entraîne est lu dans le plan de `hsfa_build.py` lui-même (`Construction.etapes()`, dans un dossier jetable : le
 dossier de sortie n'est jamais touché) et montré tel quel : un jeu dont le zip est produit aussi est coché et grisé,
 « requis par … » (Hyper + Arcade construit Upper et Hyper avec leurs zips ; Upper MAX construit Upper avec son zip) ; les

@@ -254,8 +254,11 @@ def main():
             cand = [d for d, _ in iv if T.CODE_END_RT <= d <= lim and not any(a < d <= b for a, b in iv)]
             if cand: return max(cand) & ~1
         return lim & ~0xfff
+    # (decors E2, decision D-A of 21/11) HSFA_DATA_BASE_MIN=hhhh : image data base at least here (the 4 KB step that the
+    # code would cross later is taken once, under proof) ; without the variable : nothing changes
+    DBMIN = int(os.environ["HSFA_DATA_BASE_MIN"], 16) if os.environ.get("HSFA_DATA_BASE_MIN") else 0
     for _ in range(4):                                   # base des donnees STABLE (la taille du code en depend)
-        nb = (CODE + 2*len(words) + 0xfff) & ~0xfff
+        nb = max((CODE + 2*len(words) + 0xfff) & ~0xfff, DBMIN)
         if DTROU is None:
             if nb == T.DATA_BASE and coupe() == T.DATA_SPLIT: break
             T.DATA_BASE = nb; T.DATA_SPLIT = coupe()
@@ -271,6 +274,9 @@ def main():
     if T.DATA_SPLIT: print("donnees : fin du segment ($%x-$%x) en bloc externe $%x (HANDOFF §108)" % (T.DATA_SPLIT, T.DATA_END_RT, T.DATA_EXT))
     if T.DATA_T0 is not None: print("donnees : tranche ($%x-$%x, %d octets) dans le trou $%x (HSFA_DONNEES_TROU, conflit C4)" % (T.DATA_T0, T.DATA_SPLIT, T.DATA_SPLIT - T.DATA_T0, T.DATA_TROU_Y))
     assert CODE + 2*len(words) <= T.DATA_BASE, "code (%x) chevauche les donnees (%x)" % (CODE+2*len(words), T.DATA_BASE)
+    if DBMIN: print("donnees : base $%x (HSFA_DATA_BASE_MIN $%x), fin du code $%x : marge %d o" % (T.DATA_BASE, DBMIN, CODE + 2*len(words), T.DATA_BASE - CODE - 2*len(words)))
+    # (decors E2, D-A) la base demandee doit etre la base obtenue : un code plus long la ferait glisser en silence
+    assert not DBMIN or T.DATA_BASE == DBMIN, "donnees : base $%x au lieu de HSFA_DATA_BASE_MIN $%x (code %d o au-dela)" % (T.DATA_BASE, DBMIN, CODE + 2*len(words) - DBMIN)
     vas = [it.va for it in its]
     lab = lambda va: its[bisect.bisect_left(vas, va)].off
     if va_irq2 is None:                                  # fonction du gestionnaire VBL porte (contient 0x2f310)
@@ -599,6 +605,15 @@ def main():
             open(os.path.join(W, "ext_%06x.bin" % zy_), "wb").write(bytes(b for i in range(0, len(zb_), 2) for b in (zb_[i+1], zb_[i])))
             GRF_EXT.append("%06x" % zy_)
             print("zone de donnees dediee : %d octets -> ext_%06x.bin, %d pointeurs de code" % (len(zb_), zy_, nz_))
+        # (decors E2) HSFA_GREFFE_ZONES_PLUS="y:fichier[,y:fichier]" (hexa) : autres morceaux d'une zone 68K directe (T3 des
+        # tables de decors unifiees), deja en adresses 68K, sans pointeur de code ; servis en ext_<y>.bin comme le corps
+        for zz_ in [x_ for x_ in os.environ.get("HSFA_GREFFE_ZONES_PLUS", "").split(',') if x_]:
+            zy_, zf_ = zz_.split(':', 1); zy_ = int(zy_, 16)
+            zb_ = bytearray(open(zf_, "rb").read()); zb_ += bytes(len(zb_) & 1)
+            assert any(a_ <= zy_ and zy_ + len(zb_) <= b_ for a_, b_ in T.ZONES68), "zone $%06x hors de HSFA_ZONES_68K" % zy_
+            open(os.path.join(W, "ext_%06x.bin" % zy_), "wb").write(bytes(b for i in range(0, len(zb_), 2) for b in (zb_[i+1], zb_[i])))
+            GRF_EXT.append("%06x" % zy_)
+            print("zone de donnees (morceau) : %d octets -> ext_%06x.bin" % (len(zb_), zy_))
         open(os.path.join(W, "ext_%06x.bin" % T.DATA_EXT), "wb").write(be[k_:])
         print("donnees externes : %d octets -> ext_%06x.bin" % (len(be) - k_, T.DATA_EXT))
         be = be[:k_]
@@ -834,13 +849,73 @@ def main():
     if MAX: IM.fin(img)   # (L2) code MAX et talons dans $3A0000-$3BFFFF
     # (portraits V1, 15/11) PORT_COULEUR=1 : ZERO 3 suit le bouton a la selection et au VS d'Hyper (greffe/etape3/
     # port_couleur.py : 4 sites du code d'Hyper, 2 talons) ; =0 (defaut) : rien n'est importe ni change
-    if os.environ.get("PORT_COULEUR", "0") == "1" and MODULE == 'ro9':
+    # (portraits V2, 17/11) PORT_COULEUR=2 : V1 + palettes CREEES des versions (etape3/portraits_v2*.py), calculees ici
+    # depuis les modules de l'ISO (profils.EXTRACT : ro5 / ro9 _usa_prog68k.bin)
+    if os.environ.get("PORT_COULEUR", "0") in ("1", "2") and MODULE == 'ro9':
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'etape3'))
         import port_couleur as PC
         va_ = {}
         for it in its:
             if (it.ws or it.kind != 'fixed') and (it.va not in va_ or it.off < va_[it.va]): va_[it.va] = it.off
-        PC.applique(img, va_, int(os.environ.get("PORT_COULEUR_TALON", "%x" % PC.TALON_DEFAUT), 16))
+        import profils as _PRF
+        # (21/11) PORT_COULEUR_INTRO=1 : palettes du grand portrait de l'intro dans un bloc externe en T2 (ext_<base>.bin,
+        # ajoute a ext_liste.txt : banc_mem.lua au banc, hsfa_trous.bin du coeur)
+        ext_pc = {}
+        PC.applique(img, va_, int(os.environ.get("PORT_COULEUR_TALON", "%x" % PC.TALON_DEFAUT), 16), modules=[_PRF.EXTRACT, "@HA_EXTRACT@/decompressed"],
+                    intro=dict(aperso=aperso, ava=ava, fichier=AN.fichier) if AN.PERSO_TABLE else None, ext=ext_pc)
+        for b_, d_ in sorted(ext_pc.items()):
+            open(os.path.join(W, "ext_%06x.bin" % b_), "wb").write(d_)     # mots gros-boutistes (comme les autres ext_*.bin)
+            l_ = open(os.path.join(W, "ext_liste.txt"), encoding="utf-8").read().split()
+            assert "%06x" % b_ not in l_, "ext_%06x deja dans ext_liste.txt" % b_
+            open(os.path.join(W, "ext_liste.txt"), "w", encoding="utf-8", newline="\n").write("\n".join(sorted(l_ + ["%06x" % b_])) + "\n")
+            print("PORT_COULEUR : bloc externe ext_%06x.bin (%d o)" % (b_, len(d_)))
+    # (decors E2, A7) HSFA_DECORS_68K=<greffe.json> : 68K des gestionnaires de decor propres a un decor importe (Bison SFA2 s3)
+    # dans la reserve $380000-$39FFFF, tremplins inertes de la greffe -> JMP (greffe/decors/decors_68k.py) ; vide : rien
+    if os.environ.get("HSFA_DECORS_68K") and MODULE == 'ro9':
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'decors'))
+        import decors_68k as D68, json as _js
+        va68_ = {}
+        for it in its:
+            if (it.ws or it.kind != 'fixed') and (it.va not in va68_ or it.off < va68_[it.va]): va68_[it.va] = it.off
+        D68.applique(img, va68_, _js.load(open(os.environ["HSFA_DECORS_68K"], encoding='utf-8')))
+    # (L3 des MAX, 16/11, conv_etude/ETUDE.md §3 C, décision D1 de l'utilisateur) CONV_JUMEAUX = "va:n:ref,..." : au site
+    # (va MIPS d'un MOVEA.L <mém>,An suivi de JSR CONV_An.W), le JSR vise un « jumeau de chemin » (kernel68k.build_conv) qui
+    # rejoue le chemin CONV de la valeur d'origine ref sans convertir : la case lue y vaut maintenant une adresse étiquetée
+    # (table recopiée en T4) ; coût identique pour les natifs. Le talon et l'arbre restent à l'octet ; vide : rien.
+    # (L3, 17/11, revue §1.A.5 iv) CONV_JUMEAUX sans etiquetage materiel n'aurait aucun effet : arret, pas d'ignore muet
+    assert T.HW_TAG or not os.environ.get("CONV_JUMEAUX"), "CONV_JUMEAUX exige l'etiquetage materiel (T.HW_TAG)"
+    if T.HW_TAG and os.environ.get("CONV_JUMEAUX"):
+        J_ = [tuple(int(x_, 16) for x_ in s_.split(':')) for s_ in os.environ["CONV_JUMEAUX"].split(',') if s_]
+        ccode2, ent2 = K.build_conv(CONV, plages_conv(), jumeaux=sorted({(n_, r_) for _, n_, r_ in J_}))
+        assert ccode2[:len(ccode)] == ccode and CONV + len(ccode2) <= STUB_RTS, 'jumeaux CONV : place ou arbre change'
+        img[CONV:CONV+len(ccode2)] = ccode2
+        for v_, n_, r_ in J_:
+            c_ = [it for it in its if it.va == v_ and it.ws and it.ws[-2:] == [0x4eb8, T.DPTR_FIX[n_]]]
+            assert len(c_) == 1, 'jumeau CONV : site va %x : %d instruction(s) « JSR CONV_A%d »' % (v_, len(c_), n_)
+            a_ = c_[0].off + 2 * (len(c_[0].ws) - 1)
+            assert struct.unpack_from('>H', img, a_)[0] == T.DPTR_FIX[n_], 'jumeau CONV : site $%x' % a_
+            struct.pack_into('>H', img, a_, ent2[('J', n_, r_)])
+            print("jumeau CONV : site va %x ($%x) : JSR CONV_A%d -> jumeau $%x (chemin de $%x)" % (v_, c_[0].off, n_, ent2[('J', n_, r_)], r_))
+    # (sprite_version, 21/11) SPRITE_VERSION=1 : a l'ecran des versions de la selection, petit sprite et bandeau du nom
+    # gardes, sprite a la palette de la version survolee (etape3/sprite_version.py) ; =0 (defaut) : rien
+    if os.environ.get("SPRITE_VERSION", "0") != "0" and MODULE == 'ro9':
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'etape3'))
+        import sprite_version as SV
+        va_ = {}
+        for it in its:
+            if (it.ws or it.kind != 'fixed') and (it.va not in va_ or it.off < va_[it.va]): va_[it.va] = it.off
+        SV.applique(img, va_, int(os.environ.get("SPRITE_VERSION_TALON", "%x" % SV.TALON_DEFAUT), 16),
+                    construction=os.path.dirname(os.path.abspath(W)))   # banques_hx / decors_gfx (petite fleche)
+    # (plaques SHADALOO, 22/11) MODES_SHADALOO=1 : ecran des modes, gauche / droite = mode cache SHADALOO, plaques et petites
+    # fleches (etape3/modes_shadaloo.py ; tuiles par fleches_menus.pose_menus, le meme appel que SPRITE_VERSION) ; =0 : rien
+    if os.environ.get("MODES_SHADALOO", "0") != "0" and MODULE == 'ro9':
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'etape3'))
+        import modes_shadaloo as MSH
+        va_ = {}
+        for it in its:
+            if (it.ws or it.kind != 'fixed') and (it.va not in va_ or it.off < va_[it.va]): va_[it.va] = it.off
+        MSH.applique(img, va_, int(os.environ.get("MODES_SHADALOO_TALON", "%x" % MSH.TALON_DEFAUT), 16),
+                     construction=os.path.dirname(os.path.abspath(W)))
     sw = bytes(b for i in range(0, len(img), 2) for b in (img[i+1], img[i]))
     out = os.path.join(W, P['sortie'], "sfa3ud"); os.makedirs(out, exist_ok=True)
     names = ["sz3ud.03c", "sz3ud.04c", "sz3.05c", "sz3.06c", "sz3.07c", "sz3.08c", "sz3.09c", "sz3.10b"]

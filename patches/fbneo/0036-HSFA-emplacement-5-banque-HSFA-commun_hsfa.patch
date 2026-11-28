@@ -1,0 +1,73 @@
+From 3cf8aec9ac78229ab5ebbba666a177b247595bc5 Mon Sep 17 00:00:00 2001
+From: Rickow <30348240+Rickow@users.noreply.github.com>
+Date: Sun, 22 Nov 2026 13:37:35 +0100
+Subject: [PATCH] HSFA: slot 5 = HSFA bank (config key commun_hsfa), for the
+ additions of the build
+
+New config key commun_hsfa=<N> (all HSFA drivers, read from hsfa_tab.bin):
+object slot 5 (bits 13-15 of the Y word of the raw list) takes the table
+f<N> of the archive. Slot 5 is reserved for the objects ADDED by the build
+(imported stage objects, menus, plates, option font, select previews), never
+for the HUD: the original games never emit slot 5 (measured on 22/11 over
+the graft's test runs, with and without the MAX characters), so these codes
+are separated from the original ones by construction instead of being
+squeezed into the free ranges of a shared bank, which move from one build to
+the next.
+
+- Without the key (every archive published so far): slot 5 stays empty,
+  as before; nothing changes.
+- No state variable: the slots are recomputed at each conversion; states
+  are unchanged.
+- An older core reading an archive with the key ignores it: slot 5 objects
+  are not drawn (removed like any tile without a table entry), nothing else
+  changes.
+- 16:9: slot 5 does not get the HUD mark of slot 1 (patch 0023): it follows
+  the scene in the stage-locked view.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/burn/drv/capcom/cps_hsfa.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/burn/drv/capcom/cps_hsfa.cpp b/src/burn/drv/capcom/cps_hsfa.cpp
+index e56b742..232aef9 100644
+--- a/src/burn/drv/capcom/cps_hsfa.cpp
++++ b/src/burn/drv/capcom/cps_hsfa.cpp
+@@ -83,6 +83,10 @@ static INT32 nCfgBaseUpper = 0x400;					// ... quand la base scroll1 ($804200) v
+ // (ex. 0x8300 avec marque_upper=8000) adresse les tuiles sans ses bits de marquage (0x300 : plans d'Hyper) ; marquee
+ // sur scroll1, elle donne aussi a l'emplacement 0 la banque commune d'Upper (commun_upper), comme base_upper
+ static UINT16 nCfgMarqueUpper = 0;
++// (patch 0036) slot 5 = HSFA bank: table f<N> of the objects ADDED by the build (imported stage objects, menus, plates,
++// option font, select previews; never the HUD). The original games never emit slot 5 (measured 22/11 on the graft,
++// with and without MAX). Key "commun_hsfa=<N>" of the config; without it slot 5 stays empty (tiles removed, as before)
++static INT32 nCfgCommunHsfa = 0;
+ static UINT32 nCfgPtrAnim = 0xFF3E48;				// pointeur d'animation de l'emplacement 4 (SFA3) / $FF40BC (Upper)
+ static INT32 nCfgGfxIntro = 456;					// fichier de l'emplacement 4 tant que le pointeur est nul
+ static INT32 bCfgPlans = 0;							// 1 = bases de plans du fork (Upper), 0 = renumerotation (SFA3)
+@@ -244,6 +248,7 @@ static void HsfaParseConfig(const char *s, UINT32 n)
+ 		else if (strcmp(k, "commun_upper") == 0) nCfgCommunUpper = strtol(v, NULL, 10);
+ 		else if (strcmp(k, "base_upper") == 0) nCfgBaseUpper = strtoul(v, NULL, 16);
+ 		else if (strcmp(k, "marque_upper") == 0) nCfgMarqueUpper = (UINT16)strtoul(v, NULL, 16);
++		else if (strcmp(k, "commun_hsfa") == 0) nCfgCommunHsfa = strtol(v, NULL, 10);	// (patch 0036)
+ 		else if (strcmp(k, "ptr_anim") == 0) nCfgPtrAnim = strtoul(v, NULL, 16);
+ 		else if (strcmp(k, "gfx_intro") == 0) nCfgGfxIntro = strtol(v, NULL, 10);
+ 		else if (strcmp(k, "lat4") == 0) nCfgLat4 = strtol(v, NULL, 10);
+@@ -384,6 +389,7 @@ static void HsfaEmplacements(const HsfaEntry **e)
+ 	e[2] = HsfaBanque(HsfaPerso[RamB(0xFF8503)]);
+ 	e[3] = HsfaBanque(HsfaPerso[RamB(0xFF8903)]);
+ 	e[4] = HsfaBanque(nFichier4);
++	if (nCfgCommunHsfa) e[5] = HsfaBanque(nCfgCommunHsfa);	// (patch 0036) slot 5: HSFA bank (additions of the build)
+ 	// (HANDOFF §102) joueurs 3 / 4 si leur structure est active
+ 	if (RamB(0xFF8C01) != 0) e[6] = HsfaBanque(HsfaPerso[RamB(0xFF8D03)]);
+ 	if (RamB(0xFF9001) != 0) e[7] = HsfaBanque(HsfaPerso[RamB(0xFF9103)]);
+@@ -1827,6 +1833,7 @@ INT32 HsfaExit()
+ 	nCfgCommun = 254; nCfgCommunUpper = 0; nCfgBaseUpper = 0x400; nCfgMarqueUpper = 0; nCfgPtrAnim = 0xFF3E48; nCfgGfxIntro = 456; bCfgPlans = 0;
+ 	nCfgLat4 = 1; nCfgLat4Max = 10;
+ 	nCfgPlans[0] = nCfgPlans[1] = nCfgPlans[2] = 0;
++	nCfgCommunHsfa = 0;								// (patch 0036)
+ 	HsfaMode = 0;
+ 	HsfaHyper = 0;
+ 	nCpsGfxLenMin = 0;
+-- 
+2.53.0
+

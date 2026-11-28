@@ -125,7 +125,12 @@ def build(buf):
     site, perso = tables(buf)
     fin = fin_tables(buf) if T_FIN else []
     blob = bytearray(); va = {}
-    for n in sorted({x for x in site + perso + fin if x}):
+    # (L3 des MAX, 16/11) HSFA_ANIM_HORS = "n:adresse68K,..." : fichiers rangés HORS du bloc (bio des MAX, en T4, pointeurs
+    # internes déjà en adresses 68K étiquetées : integre_max_ro9.anims_hors) ; le bloc et sa plage du talon CONV restent
+    # ceux des natifs (sinon le bloc déborde sur la fenêtre PS2 $D60000 de la greffe et la plage CONV change pour tous)
+    hors = {int(n_): int(a_, 16) for n_, a_ in (x_.split(':') for x_ in os.environ.get("HSFA_ANIM_HORS", "").split(',') if x_)}
+    for n, a_ in hors.items(): va[n] = 0x01000000 | a_
+    for n in sorted({x for x in site + perso + fin if x and x not in hors}):
         d = bytearray(fichier(n)); d += bytes(-len(d) % 16)
         base = VBASE + len(blob); va[n] = base
         lb = LOAD_SITE if (LOAD_SITE and n in site) else LOAD_BASE      # (HANDOFF §108) base de chargement du fichier

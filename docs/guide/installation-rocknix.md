@@ -39,5 +39,10 @@ aarch64 cross-compilation (Cortex-A35): [`tools/rocknix/build.sh`](../../tools/r
    `/storage/roms/bios/fbneo/hsfa/`: `hsfa_flux_table.txt` and `Y_DATA.BIN` (recommended: it fits on a FAT32
    card), or `anthology.iso`, or `ydata.txt`.
 
+**CPU clock** (core option, patch 0038, since v0.1.13): leave it on **Auto**, the default: Hyper + Arcade then runs
+its 68000 at 140 % (the clock written in its zip by the build), the other games at 100 %. The
+option was renamed (key `fbneo-hsfa-cpu-clock`): a value set with an older core is ignored. Any value you pick
+replaces the game's clock; a slow device can pick 100 % (140 % held on a Raspberry Pi 3B and on a Retroid).
+
 Choosing the 16:9 core for a game: game options → **Advanced Game Options → Emulator / Core =
 `retroarch / fbneo_hsfaws`**; for the whole system: **Per System Advanced Configuration**.

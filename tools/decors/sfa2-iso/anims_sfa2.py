@@ -318,7 +318,7 @@ def reflets_gen(R, log=print):
 
 
 def ecrit(sortie, an, pix):
-    json.dump(an, open(os.path.join(sortie, "sfa2_anims.json"), "w"), indent=0)
+    json.dump(an, open(os.path.join(sortie, "sfa2_anims.json"), "w", encoding="utf-8", newline="\n"), indent=0)
     k = sorted(pix)
     np.savez_compressed(os.path.join(sortie, "pixels_obj.npz"), banque=np.array([b for b, c in k]),
                         codes=np.array([c for b, c in k]), px=np.stack([pix[x] for x in k]))
@@ -349,5 +349,5 @@ if __name__ == "__main__":
     a = ap.parse_args()
     X = XData(iso=a.iso); ro2 = X.mwo3(224)
     sys.path.insert(0, os.environ.get("HSFA_SRC", "<workspace>/github/src/hsfa"))
-    an, tiles, pix = extrait(ro2, json.load(open(os.path.join(ICI, "carte_anims_ro2.json"))), X.entree(249), e226=X.entree(226))
+    an, tiles, pix = extrait(ro2, json.load(open(os.path.join(ICI, "carte_anims_ro2.json"), encoding="utf-8")), X.entree(249), e226=X.entree(226))
     ecrit(a.sortie, an, pix)

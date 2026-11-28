@@ -20,6 +20,19 @@ core and which zip are in circulation?" ([POINT-ETAPE-2026-10-21](../rapports/PO
 
 | date | item | md5 | base | contents |
 |---|---|---|---|---|
+| 2026-11-24 | cores of v0.1.13 (release archives `hsfa-v0.1.13-cores-<platform>.zip`) | see the release's `SHA256SUMS.txt` | patches 0001-0027, 0029-0033, 0036-0038 (+ 0007b, 0021b, 0021c) | 12 cores, 4:3 and 16:9; driver `sfa3hamhsfa` (0033), slot 5 (0036), plane bases of an imported stage (0037), CPU clock Auto (0038); standalone FinalBurn Neo W01-W07 separately |
+| 2026-11-24 | ↳ `android/fbneo_hsfa_libretro_android.so` | `91179182957f2e1d6782ca68aea6b6b3` | idem | Android arm64, 4:3 |
+| 2026-11-24 | ↳ `android/fbneo_hsfaws_libretro_android.so` | `06595409d8a55effeba948497cf18f2e` | idem | Android arm64, 16:9 |
+| 2026-11-24 | ↳ `linux/fbneo_hsfa_libretro.so` | `6e11b3a8efc667d21ec6a3966a204cbc` | idem | Linux x86_64 (glibc ≤ 2.27), 4:3 |
+| 2026-11-24 | ↳ `linux/fbneo_hsfaws_libretro.so` | `26405fda48b57c594faaf8b3e1f35bca` | idem | Linux x86_64 (glibc ≤ 2.27), 16:9 |
+| 2026-11-24 | ↳ `rocknix/fbneo_hsfa_libretro.so` | `d8b357e4145dd3251403160d8120e7c5` | idem | ROCKNIX aarch64, 4:3 |
+| 2026-11-24 | ↳ `rocknix/fbneo_hsfaws_libretro.so` | `0728ac72ea3289f85d04913a12132fcd` | idem | ROCKNIX aarch64, 16:9 |
+| 2026-11-24 | ↳ `windows/fbneo_hsfa_libretro.dll` | `54953378778f2e6a36597d464061b978` | idem | Windows x64, 4:3 |
+| 2026-11-24 | ↳ `windows/fbneo_hsfaws_libretro.dll` | `0e60dfc0e149f91387b9adc38aa6e551` | idem | Windows x64, 16:9 |
+| 2026-11-24 | ↳ `recalbox/armhf/fbneo_hsfa_libretro.so` | `608af75e417e4d8a83f20cf0749fe4d7` | idem | Recalbox armhf (Pi 3), 4:3 |
+| 2026-11-24 | ↳ `recalbox/armhf/fbneo_hsfaws_libretro.so` | `bda3498d48e57512d5b6212e71216f60` | idem | Recalbox armhf (Pi 3), 16:9 |
+| 2026-11-24 | ↳ `recalbox/aarch64/fbneo_hsfa_libretro.so` | `bb07f4b16e5f9831a4220b9484303f8b` | idem | Recalbox / Batocera aarch64, 4:3 |
+| 2026-11-24 | ↳ `recalbox/aarch64/fbneo_hsfaws_libretro.so` | `5da1cbcbed57521cb887e87a0061a43c` | idem | Recalbox / Batocera aarch64, 16:9 |
 | 2026-11-12b | `hsfa-coeurs-2026-11-12b.zip` (62.8 MB) | `6bf00dee23eb141462c6de9fdcf5f745` | patches 0001-0027, 0029-0032 (+ 0007b, 0021b, 0021c) | 12 cores, 4:3 and 16:9; HSFA zone of the states checked before being applied (0032: damaged or zero-padded state loaded with no cut sound, no black frame and no crash); with no state loaded and with a valid state: identical to the batch of 12/11 frame by frame, sound and states byte for byte; standalone FinalBurn Neo (test, W01-W06: complete rewind and run-ahead) separately, zip `e5ff151c…` |
 | 2026-11-12b | ↳ `android/fbneo_hsfa_libretro_android.so` | `d33e61f90d268d4d4aa5260b3d513cdf` | idem | Android arm64, 4:3 |
 | 2026-11-12b | ↳ `android/fbneo_hsfaws_libretro_android.so` | `ba33d6fc8f9fe65b5ffde454eb2033eb` | idem | Android arm64, 16:9 |
@@ -131,6 +144,7 @@ since v0.1.2, Recalbox; their SHA-256 sums are in the release's `SHA256SUMS.txt`
 
 | release | date | core patches | note |
 |---|---|---|---|
+| v0.1.13 (stable) | 2026-11-28 | 0001-0027, 0029-0033, 0036-0038, 0007b | new cores (batch of 2026-11-24; standalone W01-W07): driver of a test game (0033), slot 5 (0036), plane bases of an imported stage (0037), CPU clock Auto (0038); Hyper + Arcade ro9a51 (Bison's Alpha 2 stage, 140 %), Upper MAX max62 |
 | v0.1.12 (stable) | 2026-11-17 | 0001-0027, 0029-0032, 0007b | same cores as v0.1.11, v0.1.10 and v0.1.9 (batch of 12/11b); new builder, Hyper + Arcade ro9a45, Upper MAX max61 |
 | v0.1.11 (stable) | 2026-11-15 | 0001-0027, 0029-0032, 0007b | same cores as v0.1.10 and v0.1.9 (batch of 12/11b); builder fixes only |
 | v0.1.10 (stable) | 2026-11-13 | 0001-0027, 0029-0032, 0007b | same cores as v0.1.9 (batch of 12/11b) |

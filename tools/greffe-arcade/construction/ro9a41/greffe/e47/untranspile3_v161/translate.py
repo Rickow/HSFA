@@ -181,6 +181,10 @@ def data_refs(buf):
                 if CODE1 <= v-RUNTIME_BASE < len(buf): refs.add(v)
                 lu.pop(x.rt,None)
             elif x.rt in lu and x.m not in ('sw','sh','sb','sd','sq','beq','bne'): lu.pop(x.rt,None)
+        # (decors E2) HSFA_REFS_PLUS="hhhh,..." : tables d'origine dont les lecteurs ont ete rediriges (tables de decors
+        # unifiees en T3) : elles gardent leur borne (une table s'arrete a la suivante REFERENCEE : sans elle, la table de
+        # pointeurs de code T_5C87B0 d'Hyper debordait sur ROUND et changeait de forme). Sans la variable : rien ne change
+        refs|={int(x_,16) for x_ in __import__('os').environ.get('HSFA_REFS_PLUS','').split(',') if x_}
         _DATA_REFS=(id(buf),sorted(refs))
     return _DATA_REFS[1]
 

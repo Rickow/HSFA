@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: hsfa <hsfa@invalid>
+Date: Tue, 24 Nov 2026 12:00:00 +0100
+Subject: [PATCH] HSFA win32: CPU clock "Auto" (game's 68000 clock, core patch
+ 0038) in the menu and the game ini
+
+Standalone front-end side of patch 0038: nHsfaCpuAuto (Auto = the clock of the game's archive, key cpu_68k, else
+100 %). Game ini: new line "hsfa_cpu_auto 0/1"; an ini of an older build (no such line, "cpu" always written) is Auto
+when its "cpu" is 0x0100, explicit otherwise. Misc > CPU clock: a value set in the dialog is explicit (replaces the
+game's clock); "Reset CPU clock" goes back to Auto (enabled whenever the clock is explicit, even at 100 %). Netplay:
+Auto on every side, as the 0x0100 forced before.
+---
+ src/burner/cong.cpp             | 13 +++++++++++++
+ src/burner/win32/burner_win32.h |  1 +
+ src/burner/win32/drv.cpp        |  1 +
+ src/burner/win32/menu.cpp       |  6 +++---
+ src/burner/win32/numdial.cpp    |  1 +
+ src/burner/win32/scrn.cpp       |  1 +
+ 6 files changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/src/burner/cong.cpp b/src/burner/cong.cpp
+index f12174796..60b3eeb78 100644
+--- a/src/burner/cong.cpp
++++ b/src/burner/cong.cpp
+@@ -32,7 +32,9 @@ INT32 ConfigGameLoad(bool bOverWrite)
+ {
+ 	TCHAR szLine[256];
+ 	INT32 nFileVersion = 0;
++	INT32 nCpuAuto = -1;									// (HSFA, W07) line "hsfa_cpu_auto" of the file, -1 = absent
+ 
++	if (bOverWrite) nHsfaCpuAuto = 1;						// (HSFA, W07) no file: CPU clock Auto
+ 	FILE* h = _tfopen(GameConfigName(), _T("rt"));
+ 	if (h == NULL) {
+ 		// Not command line start, always -1
+@@ -84,6 +86,10 @@ INT32 ConfigGameLoad(bool bOverWrite)
+ 			if (szValue) {
+ 				nBurnCPUSpeedAdjust = _tcstol(szValue, NULL, 0);
+ 			}
++			szValue = LabelCheck(szLine, _T("hsfa_cpu_auto"));
++			if (szValue) {
++				nCpuAuto = _tcstol(szValue, NULL, 0) ? 1 : 0;
++			}
+ 		}
+ 
+ 		if (nConfigMinVersion <= nFileVersion && nFileVersion <= nBurnVer) {
+@@ -114,6 +120,11 @@ INT32 ConfigGameLoad(bool bOverWrite)
+ 	}
+ 
+ 	fclose(h);
++	if (bOverWrite) {
++		// (HSFA, W07) file of an older build (no "hsfa_cpu_auto" line, "cpu" always written): Auto when it says 100 %
++		nHsfaCpuAuto = (nCpuAuto >= 0) ? nCpuAuto : (nBurnCPUSpeedAdjust == 0x0100);
++		if (nHsfaCpuAuto) nBurnCPUSpeedAdjust = 0x0100;
++	}
+ 	return 0;
+ }
+ 
+@@ -142,6 +153,8 @@ INT32 ConfigGameSave(bool bSave)
+ 	_ftprintf(h, _T("analog  0x%04X\n"), nAnalogSpeed);
+ 	// Write CPU speed adjustment
+ 	_ftprintf(h, _T("cpu     0x%04X\n"), nBurnCPUSpeedAdjust);
++	// (HSFA, W07) 1 = CPU clock Auto (the game's clock, key cpu_68k of an HSFA archive, else 100 %), 0 = "cpu" above
++	_ftprintf(h, _T("hsfa_cpu_auto %d\n"), nHsfaCpuAuto ? 1 : 0);
+ 
+ 	_ftprintf(h, _T("\n\n\n"));
+ 	_ftprintf(h, _T("// --- Inputs -----------------------------------------------------------------\n\n"));
+diff --git a/src/burner/win32/burner_win32.h b/src/burner/win32/burner_win32.h
+index 7066121f8..28ace3736 100644
+--- a/src/burner/win32/burner_win32.h
++++ b/src/burner/win32/burner_win32.h
+@@ -234,6 +234,7 @@ void DisableHighResolutionTiming();
+ // hsfa_win32.cpp (HSFA mod: settings of the libretro HSFA cores)
+ void HsfaWsApplyFormat();
+ void HsfaWsExit();
++extern INT32 nHsfaCpuAuto;							// (W07, core patch 0038) CPU clock "Auto": the game's clock (key cpu_68k)
+ #ifdef HSFA_WS
+ extern INT32 nHsfaWsEdges, nHsfaFormat, nHsfaWsCropW;
+ #endif
+diff --git a/src/burner/win32/drv.cpp b/src/burner/win32/drv.cpp
+index 50611e750..ec7510c45 100644
+--- a/src/burner/win32/drv.cpp
++++ b/src/burner/win32/drv.cpp
+@@ -231,6 +231,7 @@ int DrvInit(int nDrvNum, bool bRestore)
+ 
+ 	if (kNetGame) {
+ 		nBurnCPUSpeedAdjust = 0x0100;
++		nHsfaCpuAuto = 1;								// (HSFA, W07) same clock on every side: the game's
+ 	}
+ 
+ 	nStatus = DoLibInit();			// Init the Burn library's driver
+diff --git a/src/burner/win32/menu.cpp b/src/burner/win32/menu.cpp
+index 594d9f037..c95db1e17 100644
+--- a/src/burner/win32/menu.cpp
++++ b/src/burner/win32/menu.cpp
+@@ -825,8 +825,8 @@ void MenuUpdate()
+ //	CreateCDItems();
+ //	CheckMenuRadioItem(hMenu, MENU_CDIMAGE, MENU_CDIMAGE, MENU_CDIMAGE + nCDEmuSelect, MF_BYCOMMAND);
+ 
+-	CheckMenuItem(hMenu, MENU_SETCPUCLOCK, nBurnCPUSpeedAdjust != 0x0100 ? MF_CHECKED : MF_UNCHECKED);
+-	CreateCPUSpeedItem(nBurnCPUSpeedAdjust != 0x0100);
++	CheckMenuItem(hMenu, MENU_SETCPUCLOCK, !nHsfaCpuAuto ? MF_CHECKED : MF_UNCHECKED);	// (HSFA, W07) explicit clock
++	CreateCPUSpeedItem(!nHsfaCpuAuto);
+ 
+ 	if (bVidIntegerScale) {
+ 		var = MENU_INTSCALE;
+@@ -1713,7 +1713,7 @@ void MenuEnableItems()
+ 			EnableMenuItem(hMenu, MENU_STARTNET,		MF_ENABLED | MF_BYCOMMAND);
+ 			EnableMenuItem(hMenu, MENU_EXIT,			MF_ENABLED | MF_BYCOMMAND);
+ 			EnableMenuItem(hMenu, MENU_SETCPUCLOCK,		MF_ENABLED | MF_BYCOMMAND);
+-			EnableMenuItem(hMenu, MENU_RESETCPUCLOCK,	(nBurnCPUSpeedAdjust != 0x0100 ? MF_ENABLED : MF_GRAYED) | MF_BYCOMMAND);
++			EnableMenuItem(hMenu, MENU_RESETCPUCLOCK,	(!nHsfaCpuAuto ? MF_ENABLED : MF_GRAYED) | MF_BYCOMMAND);	// (HSFA, W07) reset = Auto
+ 			EnableMenuItem(hMenu, MENU_PAUSE,			MF_ENABLED | MF_BYCOMMAND);
+ 			EnableMenuItem(hMenu, MENU_RESET,			MF_ENABLED | MF_BYCOMMAND);
+ 			if (pCheatInfo) {
+diff --git a/src/burner/win32/numdial.cpp b/src/burner/win32/numdial.cpp
+index c30829281..1f0a43a26 100644
+--- a/src/burner/win32/numdial.cpp
++++ b/src/burner/win32/numdial.cpp
+@@ -1065,6 +1065,7 @@ static INT_PTR CALLBACK CPUClockProc(HWND hDlg, UINT Msg, WPARAM wParam, LPARAM)
+ 				}
+ 
+ 				nBurnCPUSpeedAdjust = (int)((double)nBurnCPUSpeedAdjust * 256.0 / 100.0 + 0.5);
++				nHsfaCpuAuto = 0;							// (HSFA, W07) a value chosen here replaces the game's clock
+ 			}
+ 			EndDialog(hDlg, 0);
+ 			break;
+diff --git a/src/burner/win32/scrn.cpp b/src/burner/win32/scrn.cpp
+index 4b3c357d7..fcc9fedfd 100644
+--- a/src/burner/win32/scrn.cpp
++++ b/src/burner/win32/scrn.cpp
+@@ -1803,6 +1803,7 @@ static void OnCommand(HWND /*hDlg*/, int id, HWND /*hwndCtl*/, UINT codeNotify)
+ 			break;
+ 		case MENU_RESETCPUCLOCK:
+ 			nBurnCPUSpeedAdjust = 0x0100;
++			nHsfaCpuAuto = 1;							// (HSFA, W07) back to Auto
+ 			MenuEnableItems();
+ 			break;
+ 
+-- 
+2.53.0
+

@@ -7,6 +7,136 @@ est dans le [journal](docs/journal/HANDOFF.md) (« §N ») et dans les [rapports
 > **Language**: from 2026-11-12 on, the entries of this changelog are written in English (starting with the
 > v0.1.9 section below); the older entries stay in French.
 
+## Unreleased
+
+(nothing yet)
+
+## v0.1.13 (2026-11-28)
+
+Stable version: it replaces v0.1.12 as the recommended version. Hyper + Arcade **ro9a51**: the ZERO / ZERO 2 / ALPHA
+portraits in the colour of the version and the button, the select sprite kept on the version screen, the hidden
+SHADALOO modes with their plates, the VERSUS RESULT screen as on the PS2, and a first stage imported from *Alpha 2*
+(Bison's SFA2 stage, built from your ISO), with the game's 68000 at 140 % by default; Upper MAX **max62**
+(special fight intros of the MAX characters read on the PSP). **New cores** (core batch of 2026-11-24, RetroArch cores and
+the standalone Windows test build): patches 0033 (driver of a test game), 0036 (slot 5), 0037 (plane bases of an
+imported stage), 0038 (game's 68000 clock, option **CPU clock** renamed, on **Auto** by default); standalone W07.
+Builder: imported-stage lots made from your ISO (step `decors`, a few seconds), Windows fix of the links (Errno 22).
+Programs: SFA3 `a569c361`, Upper `ac053140`, Hyper `dbfd237d` (same programs as v0.1.12; their zips change only by
+`hsfa_info.txt`, which no longer names your ISO file), Upper MAX `4b42f291` (max62), Hyper + Arcade `22a77f3c` (ro9a51).
+
+- **Builder: Hyper + Arcade is now ro9a51** (`HA_RECETTE = "vars_ro9a51.txt"`): ro9a50 + the imported stage `$64`
+  (stage switches written explicitly in the recipe: `DECORS_LOTS`, `DECORS_FAM`, `DECORS_BASES=ordre`, `DECORS_68K`,
+  `DECORS_OBJ`, `DECORS_LISTE=64`, `DECORS_D4`, `D4_REPLI`, `PLANS_DECOR_U`, `DECORS_RAYONS`, `DECORS_OBJETS`,
+  `DECORS_VICT_MARQUE`, `DECORS_UPPER=tous`, `DECORS_BUDGET`, `DECORS_CONT_MARQUE`) + `CPU_68K=140`. Bison's *Alpha 2* stage with
+  its planes, its objects (turbine, railing, two soldiers, in slot 5: patch 0036) and the game's rays behind a super
+  finish. It is reached by the D4 rule (the stage follows player 2): in VERSUS when player 2 takes Bison or Cammy in
+  ZERO 2 / ALPHA; in the Arcade mode **only through a challenger** (the CPU opponents keep Upper's stages for now).
+  After a match on that stage, the victory screen, the loser's "CONTINUE?", "HERE COMES A NEW CHALLENGER"
+  (`DECORS_VICT_MARQUE`) and Upper's CONTINUE / GAME OVER after a challenge with no winner (`DECORS_CONT_MARQUE`, user
+  decision of 28/11: +8 cycles per frame of those two scenes on an Upper stage, out of fights and match entries) are
+  clean (checked with FinalBurn Neo on the final program, 4:3 and 16:9). The paths of the native stages keep
+  their cycles (fallback paths word for word or with equal cycles, proven path by path and on the bench). The build
+  stops if a ZERO 3 opponent could get an imported stage or if a stub reads the CPU's stage table (guards).
+  `sz3ud.03c` `22a77f3c`. Needs the v0.1.13 cores: with older cores the stage shows without its objects and with 1 to 3
+  garbled full-screen frames at each round entry, transition and match end. Journal §257, §260, §262; method: `docs/methodes/ajouter-un-decor-importe.md`.
+- **Builder: imported-stage lots from your ISO** (step `decors`, run when the graft recipe sets `DECORS_LOTS=1`, with
+  `module_ro2`; a few seconds): extractors of the SFA1 / SFA2 stages and converter v4 (`tools/decors/integration/`).
+  No arcade ROM is read. Four tables of NUMBERS measured on the arcade board under MAME (*Alpha 2*), versed with their
+  provenance and read as they are (user decision of 23-24/11: numbers only, never a byte of the arcade in the game):
+  objects driven by their own handler (`classes_mesurees.tsv`), rowscroll effects (`effets_sfa2.tsv`), parallax
+  (`parallaxe_sfa2.tsv`) and starting positions of planes 1 / 3 (`inits_sfa2.tsv`).
+- **68000 at 140 % for Hyper + Arcade** (user decision of 23-24/11, "for now"): recipe switch
+  `CPU_68K=140` (`greffe_ha.py` -> `greffe.json` -> `paquet_fbneo.py`: zip key `cpu_68k=140`); without it nothing is
+  written. At 100 % the port renders 2 object lists for 3 frames in fights (about 90 game turns lost per round; effects
+  that alternate every turn shown at random, e.g. the sparks of ALPHA / ZERO 2 Bison's Psycho Shot one shot out of two);
+  at 140 % one list per frame and the exact timing (timed round: 4,471 frames instead of 4,539). The other games stay
+  at 100 %. A complete optimisation of the converted code is planned near the end of the project to come back to 100 %.
+  The regression bench runs at the same clock (references replayed at 140 %).
+- **Core patch 0038: option "CPU clock" renamed, "Auto" by default** (journal §261): new key `fbneo-hsfa-cpu-clock`
+  (RetroArch writes every option into its `.opt`, so the old key could never become Auto for an existing player): Auto =
+  the zip key `cpu_68k` if present, else 100 %. **The former "CPU clock" setting (`fbneo-cpu-speed-adjust`) is no longer
+  read**: set it again if you had changed it. An explicit value REPLACES the game's clock (never multiplied); a weak
+  device can choose 100 % (the user's Retroid and Raspberry Pi 3B hold 140 %). 68000 of the CPS-2 only (not the QSound
+  Z80); the clock is not in save states (a state taken on Auto loads normally). Standalone Windows **W07**: Misc > CPU
+  clock on Auto per game (`hsfa_cpu_auto` in the game's `.ini`; an older `.ini` at `cpu 0x0100` becomes Auto), netplay
+  forced to Auto; on Auto the dialog shows 100 and OK there sets a fixed 100 % (Reset CPU clock goes back to Auto).
+- **Cores: new batch of 2026-11-24** (RetroArch cores for Android arm64, Linux x86_64, Windows x64, ROCKNIX aarch64
+  and Recalbox armhf / aarch64, each in 4:3 and 16:9; Batocera takes the Linux x86_64 and the aarch64 ones; standalone
+  FinalBurn Neo for Windows, test build): chain 0001-0027, 0029-0033, 0036-0038 + 0007b on libretro/FBNeo `af5d3f3` (standalone: W01-W07 on
+  FinalBurn Neo `84faab7`). New: 0033 (driver of a test game), 0036 (slot 5 = an HSFA bank for the objects added by the
+  build, zip key `commun_hsfa`, §254), 0037 (plane bases of an imported stage, zip key `bases_import`, §257), 0038
+  (above). Without these keys the cores give the same pictures, sound and save states as the v0.1.12 cores (7 zips,
+  4:3 and 16:9). The archives cite the upstream commit and the patch list (no local tree commit).
+- **Builder on Windows: Errno 22 at the Upper MAX step fixed** (`src/hsfa/liens.py`): when symbolic links are allowed
+  (developer mode or administrator), a relative link target is now written with backslashes; Windows test of a relative
+  file target written with `/`.
+- **Builder on Windows: "Done" now shows at the end without symbolic-link rights** (`scripts/construction/provenance.py`):
+  without developer mode the links of the MAX cache are junctions, one of them points to its parent, and the fingerprint
+  of `PROVENANCE.txt` walked through it endlessly after the last step (the zips were complete, the window kept counting);
+  junctions are now treated as links (never followed); git is asked with a 20 s limit; Windows test of that loop.
+  The progress bar is full only when the build is really over ("finishing…" during the last check).
+- **Single regression bench, v0.1.13 (`tools/bancs/banc_ref.py`, repository only)**: a graft build with `cpu_68k` in
+  `greffe.json` (core patch 0038) is played at the game's 68000 clock (`HSFA_CLOCK`, the core's rounding; 140 % =
+  `1.03134765625`), `--horloge P` forces a clock on both sides; stage played per match (`decor_journal.lua`, observation
+  out of the context), `--defi-perso` / `--defi-perd` / `--liste-vs`; part `oracle_ps2` (screens against Hyper PS2) and
+  game `hyper`. Builds without the key and Upper MAX keep the same context and cache.
+- **CI**: builder artifacts kept 7 days (Actions storage of the private repository was full). Repository only.
+
+- **Builder: Hyper + Arcade is now ro9a50** (`HA_RECETTE = "vars_ro9a50.txt"`): ro9a49 + `RESULT_COUCHES=1`. The VERSUS
+  RESULT screen is the PS2's: black background and the result table on every Upper stage (before, a brown pattern of
+  Upper tiles, hiding the table on 24 stages); PS2 oracle conforming (§258). `sz3ud.03c` `7ed24720`; frozen workshop
+  copy `ro9a50b_fige`.
+
+- **Builder: Hyper + Arcade is now ro9a49** (`HA_RECETTE = "vars_ro9a49.txt"`, build folder `ro9a49_fige`):
+  `vars_ro9a48_portraits.txt` + `SPRITE_VERSION=1 MODES_SHADALOO=1`, on the code and records of ro9a41. Portraits of
+  the ZERO / ZERO 2 / ALPHA versions recoloured (VS, victory, Arcade intro, character select from the validation,
+  Ryu's headband following the gi: §244, §249, §252); the small sprite stays on the version screen in the colour of
+  the hovered version (§248); on the mode screen, left / right switch to the hidden SHADALOO modes (STALKER, SF III,
+  SF II', MVSC) with their plates and small arrows (§253). `sz3ud.03c` `07f17b40`. The bytes are exactly the union of
+  the two trial builds (portraits + sprite, modes + sprite); full single bench against ro9a45: expected differences
+  only (journal §255). The stages E2 stay out.
+
+- **Single regression bench 3 (`tools/bancs/banc_ref.py`, 22/11)**: converted object list recorded frame by frame and
+  compared with `--listes` (a VERSUS with identical captures but other objects is no longer "identical"); a trace that
+  exited with code 0 without its END line is not finished (disk full: Lua writes fail silently) and is replayed; disk
+  guard and exit code 76 of `lance_emu` (no part is kept as "KO code 76"); `--sonde LUA`, `--pile` (stack margin of
+  the 16 tasks), `--perso` / `--bouton` / `--couleur` / `--joueur 2`, `--rejoue-parties PART`, `--porte` (quick gate),
+  `--cache-seul`; `HSFA_BASES_IMPORT` passed from `greffe.json`. Reviewer's toolbox `tools/relecture/`.
+- **Single regression bench (`tools/bancs/banc_ref.py`), fixes of 21/11** (all five workarounds of the day removed):
+  tiles owned by the build (`decors_gfx/`, `hsfa_gfx_max.bin`) are
+  left out of the `HSFA_GFX` comparison key (their md5 stay in the build lines); a part whose emulator was killed
+  (killed: exit 137 / 143 / 129 / 130, e.g. from `lance_emu --arrete`) is never "finished" (`tuee.txt`, replayed on resume; old
+  truncated traces are refused too); reference cache found by fingerprint (`cache/<fingerprint>/`, old
+  `cache/<name>_<fingerprint>/` still read), so two identical copies share it; contexts are compared canonically
+  (bench Lua by name: the bench can run from `tools/bancs` or any copy without replaying the cache). New part
+  `final` (on request: Arcade up to the final battle, captures aligned on the scene entry, optional PC taps, contact
+  sheet; graft, Upper MAX, Upper oracle) and option `--decor XX` (stage imposed after the entry stub, for stages E2).
+  `banc.pid` holds the Python PID to stop a bench.
+
+- **Upper MAX max62** (built by default, `UM_ETAT`): max61 + the special fight intros of the four MAX characters read on
+  the PSP (table `0x74C770`, switch `MAX_INTROS_PSP`, default 1; MAX session's `intros_max.py`). Before, Yun and Ingrid
+  had Ryu's list: at the final battle Bison grabbed and threw a knocked-out KEN; now Yun gets Bison's normal entrance
+  (and his own intro with Yang), Ingrid the PSP one (Bison already standing). PSP-only intros without an Upper handler
+  stay normal (the PSP scene with Fei-Long knocked out is not made). Bench against max61: Arcade of the 4 MAX differs
+  only from a fight whose intro changed, crossed 64/64 and native endings 35/35 identical; `MAX_INTROS_PSP=0` = max61
+  byte for byte.
+- **`hsfa_info.txt` no longer names the ISO file** (`paquet_fbneo.py`, both copies): the Y_DATA / X_DATA lines say
+  « ISO <size> o » (or the canonical `Y_DATA.BIN` / `X_DATA.BIN` for an extracted file), and with `--date-source` /
+  `SOURCE_DATE_EPOCH` their date is the fixed date, not the file's. Two PCs building from the same ISO under different
+  file names now get byte-identical zips (proof: Upper built from the ISO under its name and under another name: same zip
+  `01deb397` ; before: `hsfa_info.txt` differed by the name). The zips of the games with music streams (Upper, Hyper,
+  Hyper + Arcade, Upper MAX) change by this member only. Repository only.
+- **Provenance of every build** (`scripts/construction/provenance.py`): `hsfa_build.py` writes `hsfa-travail/PROVENANCE.txt`
+  and `greffe_ha.py` writes `PROVENANCE.txt` next to `construction.log` of each graft (workshop builds included): git
+  commit of the sources and « DIRTY » state of the paths used, full recipe, options, environment, inputs, caches (graft
+  records, MAX cache, MAX preparation) with content fingerprints, key of every step, date, command line. Never inside a
+  ROM or a zip, never a step output: the bytes produced do not change (graft ro9a45 rebuilt: `md5sum -c` of
+  `ro9a45_fige` 34 / 35, only `env.sh` as before) ; never fails a build ; `HSFA_PROVENANCE=0` / `rapide`. Repository only.
+- **Tools** (`tools/bancs/`): `compare_zips.py` names the likely cause of each differing member and admits
+  `hsfa_info.txt` ; new `compare_arbres.py` ; `lance_emu` stops the launchers that wait for a slot and kills the
+  emulator's group when it ignores SIGTERM ; `banc_jour.py --bilan` reads the single bench's summaries in place.
+  Repository only.
+
 ## v0.1.12 (2026-11-17)
 
 Stable version: it replaces v0.1.11 as the recommended version. A new builder (one check box per game with its

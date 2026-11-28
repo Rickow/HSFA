@@ -1,43 +1,55 @@
 # Cœurs HSFA pour RetroArch sous Windows (64 bits)
 
-Mêmes cœurs que pour Android, Linux et ROCKNIX : mêmes jeux, mêmes zips, mêmes réglages. Seul le fichier du cœur
-change (`.dll` au lieu de `.so`).
-
-Ces cœurs (chaîne de patchs de `patches/fbneo/README.md` ; licence : `LICENSE-FBNeo.txt`, jointe) lisent les musiques d'Hyper en ADX **et** en Ogg Vorbis : les anciens zips restent valables,
-et les zips construits avec `HSFA_FLUX_FORMAT=ogg` (environ 5 fois plus légers) aussi. Ils contiennent aussi la carte
-musique (musiques ZERO / ZERO 2 par leurs pilotes d'origine) : elle ne s'active qu'avec un zip construit avec
-`HSFA_PARTITIONS=1`.
+Mêmes cœurs que pour Android, Linux, ROCKNIX, Batocera et Recalbox : mêmes jeux, mêmes zips, mêmes réglages. Seul le
+fichier du cœur change (`.dll` au lieu de `.so`). Chaîne de patchs : `patches/fbneo/README.md` (v0.1.13 : 0001-0027,
+0029-0033, 0036-0038 et 0007b, sur libretro/FBNeo af5d3f3) ; licence : `LICENSE-FBNeo.txt`, jointe.
 
 | Fichier | À quoi il sert |
 |---|---|
-| `cores/fbneo_hsfa_libretro.dll` | cœur **« FinalBurn Neo HSFA »** (4:3) : SFA3, Upper et Hyper retraduits |
-| `cores/fbneo_hsfaws_libretro.dll` | cœur **« FinalBurn Neo HSFA Widescreen »** (448×224, 16:9) |
-| `info/*.info` | fiches des deux cœurs pour RetroArch (nom affiché, extensions) |
+| `fbneo_hsfa_libretro.dll` | cœur **« FinalBurn Neo HSFA »** (384×224, 4:3) |
+| `fbneo_hsfaws_libretro.dll` | cœur **« FinalBurn Neo HSFA Widescreen »** (512×224, 16:9) |
+| `fbneo_hsfa_libretro.info`, `fbneo_hsfaws_libretro.info` | fiches des deux cœurs pour RetroArch (nom affiché, extensions) |
 
 ## Installation
 
 1. Ouvrir le dossier de RetroArch (par exemple `C:\RetroArch-Win64\`).
 2. Copier les deux `.dll` dans son sous-dossier **`cores\`**, et les deux `.info` dans **`info\`**.
    Les cœurs n'écrasent pas le FBNeo habituel : ils coexistent, avec des options et des sauvegardes séparées.
-3. Copier les jeux (`sfa3hsfa.zip`, `sfa3uhsfa.zip`, `sfa3umhsfa.zip`, `sfa3hhsfa.zip`) dans un dossier de jeux.
-   **Ne pas renommer les zips** : le nom du fichier désigne le jeu. Ce sont les mêmes zips que sur Android.
+3. Copier les jeux construits depuis l'ISO dans un dossier de jeux : `sfa3hsfa.zip` (SFA3), `sfa3uhsfa.zip` (Upper),
+   `sfa3umhsfa.zip` (Upper MAX), `sfa3hhsfa.zip` (Hyper), `sfa3hahsfa.zip` (Hyper + Arcade). **Ne pas renommer les
+   zips** : le nom du fichier désigne le jeu. Ni `sfa3.zip` ni BIOS ne sont nécessaires. Ce sont les mêmes zips que sur
+   les autres systèmes. Hyper + Arcade veut ces cœurs (patchs 0036 à 0038) : avec un cœur plus ancien, le décor de Bison
+   SFA2 est incomplet (sans objets, quelques images en vrac aux transitions) et le jeu tourne à 100 %.
 4. **Charger un contenu** → choisir le zip → choisir le cœur **FinalBurn Neo HSFA** (ou **Widescreen**).
 
-Musique d'Hyper : comme sur les autres systèmes (voir `tools/fbneo-hsfa/LISEZMOI-hyper.md`). Dans le dossier
-**`system\`** de RetroArch, créer `fbneo\hsfa\` et y mettre `hsfa_flux_table.txt` plus le `Y_DATA.BIN`, l'ISO renommée
-`anthology.iso`, ou un `ydata.txt` contenant le chemin complet (par exemple `D:\Jeux\PS2\anthology.iso`).
+En 16:9, si l'image reste en 4:3 ou paraît étirée : **Réglages → Vidéo → Échelle → Rapport d'aspect = « Fourni par le
+cœur »**.
 
-Commandes et réglages : identiques aux autres systèmes (`tools/fbneo-hsfa/LISEZMOI-coeur.md`).
+## Musiques et sons venus du disque PS2
 
-## Limites connues
+Les zips construits depuis l'ISO contiennent déjà les musiques et les voix venues du disque (en Ogg Vorbis) : rien à
+ajouter. Pour un zip plus ancien qui ne les contient pas, le cœur les cherche ensuite dans le dossier **`system\`** de
+RetroArch, sous `fbneo\hsfa\` : `hsfa_flux_table.txt` plus `Y_DATA.BIN`, l'ISO renommée `anthology.iso`, ou un
+`ydata.txt` contenant le chemin complet (voir `tools/fbneo-hsfa/LISEZMOI-hyper.md`). Sans ces données, le jeu marche
+quand même, sans ces musiques.
+
+## Réglages
+
+- **CPU clock : laisser sur Auto** (défaut, patch 0038). Auto = l'horloge choisie pour le jeu par la construction :
+  140 % pour Hyper + Arcade (en combat, le jeu dessine ses sprites à chaque image), 100 % pour les autres jeux. Toute
+  autre valeur choisie la remplace ; l'ancien réglage CPU clock (avant la v0.1.13) n'est plus lu.
+- Cœur 16:9 : **Options du cœur → Vidéo → Widescreen edges** = Raw par défaut (l'image telle que le jeu la dessine) ;
+  Stage-locked view, Mirror, Repeat et Black restent proposés. RetroArch garde une valeur déjà enregistrée.
+- Commandes et autres réglages : identiques aux autres systèmes (`tools/fbneo-hsfa/LISEZMOI-coeur.md`).
+
+## Limites connues et points non vérifiés
 
 - Le zip d'un jeu doit faire **moins de 2 Go** : la lecture des membres du zip (`cps_hsfa.cpp`) utilise encore des
-  positions 32 bits sous Windows. Le zip d'Hyper fait 709 Mo, donc rien ne change aujourd'hui. Le lecteur de flux,
-  lui, accepte des fichiers plus gros (ISO comprise).
-- Testé sous Wine (pas encore sur un vrai Windows) : chargement des deux cœurs, puis 2 400 images de *Street Fighter
-  Alpha 3* arcade (`sfa3.zip`) avec image et son ; banc du lecteur de flux (`tools/flux/tests`) compilé pour Windows :
-  23 contrôles bons. Les jeux HSFA eux-mêmes n'ont pas été lancés (pas de zip HSFA dans la
-  session de construction).
+  positions 32 bits sous Windows. Les zips HSFA en sont loin (musiques en Ogg : 210 Mo au plus, Hyper + Arcade).
+- **Non vérifié sur un vrai Windows** : ces `.dll` ont été essayées sous Wine (chargement des deux cœurs, image et son
+  sur le SFA3 d'arcade, banc du lecteur de flux) ; les tests des patchs 0029 à 0038 (sauvegardes d'état, 16:9, horloge
+  Auto) ont été faits sur les cœurs Linux, construits depuis la même chaîne. Un retour d'essai sous Windows (RetroArch
+  64 bits, les 5 zips, CPU clock en Auto) est bienvenu.
 
 ## Construire
 

@@ -9,11 +9,12 @@ Documentation de travail du projet HSFA, en français. Présentation et état : 
 | Document | Sujet |
 |---|---|
 | [guide/demarrage.fr.md](guide/demarrage.fr.md) | de l'ISO au jeu traduit au banc MAME, diagnostic, non-régression |
-| [guide/construction-iso.fr.md](guide/construction-iso.fr.md) | construire les trois jeux et les archives du cœur depuis l'ISO (`hsfa_build.py`) |
+| [guide/construction-iso.fr.md](guide/construction-iso.fr.md) | construire les jeux depuis l'ISO avec Python (`hsfa_build.py` : options, étapes, empreintes attendues) ; joueurs : le constructeur, [README](../README.fr.md) |
 | [guide/installation-android.fr.md](guide/installation-android.fr.md) | cœur FBNeo HSFA sur RetroArch Android |
 | [guide/installation-rocknix.fr.md](guide/installation-rocknix.fr.md) | cœur sur RGB10X / ROCKNIX |
 | [guide/installation-recalbox.md](guide/installation-recalbox.md) | cœur sur Recalbox 10 (Raspberry Pi) |
-| [guide/installation-fbneo-autonome-windows.fr.md](guide/installation-fbneo-autonome-windows.fr.md) | FinalBurn Neo HSFA autonome pour Windows, sans RetroArch (version d'essai, jointe aux v0.1.9 à v0.1.12) |
+| CPU clock (toutes les plateformes) | option du cœur sur **Auto** depuis la v0.1.13 : Hyper + Arcade à 140 %, les autres jeux à 100 % (chaque guide d'installation ; [patches/fbneo](../patches/fbneo/README.fr.md), patch 39) |
+| [guide/installation-fbneo-autonome-windows.fr.md](guide/installation-fbneo-autonome-windows.fr.md) | FinalBurn Neo HSFA autonome pour Windows, sans RetroArch (version d'essai ; nouvelle construction W01-W07 en v0.1.13, CPU clock sur Auto ; la précédente, W01-W06, dans les v0.1.9 à v0.1.12) |
 | [guide/installation-batocera.fr.md](guide/installation-batocera.fr.md) | cœurs et cinq jeux sous Batocera 43 (installeur et service ; essayé sur PC) ; RetroBat : [note non essayée](../tools/retrobat/NOTE-RETROBAT.md) |
 | [guide/LIVRAISONS.fr.md](guide/LIVRAISONS.fr.md) | registre des cœurs et archives remis (noms, md5) jusqu'au 2026-10-24 ; ensuite, cœurs de chaque release et lots non publiés (§4) |
 
@@ -48,6 +49,7 @@ Documentation de travail du projet HSFA, en français. Présentation et état : 
 |---|---|
 | [methodes/oracle-et-non-regression.fr.md](methodes/oracle-et-non-regression.fr.md) | oracle arcade, batterie de non-régression, interrupteurs, pertes silencieuses |
 | [methodes/pieges-du-traducteur.fr.md](methodes/pieges-du-traducteur.fr.md) | pièges rencontrés, par famille |
+| [methodes/ajouter-un-decor-importe.fr.md](methodes/ajouter-un-decor-importe.fr.md) | ajouter un décor importé SFA1 / SFA2 : chaîne, interrupteurs, pièges, preuves obligatoires, cas bordés |
 
 ## Journal et rapports
 

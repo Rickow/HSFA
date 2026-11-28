@@ -11,6 +11,7 @@ Architecture : [docs/architecture/banc-mame.md](../../docs/architecture/banc-mam
 | `sfa3hx-flux-mame0285.patch` | `mame0285` | fork de base **+ lecteur de flux ADX** en un seul patch ; remplace le précédent ([FLUX](../../docs/rapports/FLUX.md)) |
 | `flux-sur-fork-sfa3hx.patch` | fork de base | le lecteur de flux seul (`cps2.cpp`, `hsfa_flux.h`) |
 | `rejeu-sur-fork-flux.patch` | fork avec flux | 2ᵉ QSound et rejeu des sons SFA1/SFA2 d'Hyper ([SON-HYPER-ROM](../../docs/rapports/SON-HYPER-ROM.md) §12) |
+| `bases-import-0037-sur-fork.diff` | fork du banc (`cps2f`, avec flux et rejeu) | règle du patch cœur **0037** (bases des plans d'un décor importé) : base effective (`hsfa_plane_eff`), relecture du drapeau à chaque image, variable `HSFA_BASES_IMPORT` (même texte que la clé `bases_import` de `greffe.json`) ; sans la variable, fork inchangé. Pas encore installé au banc partagé (changer `cps2f` change la clé de cache du banc) |
 | `hsfa_flux_h-pour-mame.diff`, `hsfa_rejeu_h-pour-mame.diff` | en-têtes du fork | mise à niveau des en-têtes partagés avec le cœur FBNeo (changements compatibles, [REJEU-FBNEO](../../docs/rapports/REJEU-FBNEO.md)) ; non compilés dans MAME |
 
 ## Le fork de base

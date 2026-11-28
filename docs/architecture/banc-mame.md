@@ -27,7 +27,9 @@ Loaded in this order, before the scenario script:
    `f312.bin`); with `HSFA_PLANS` (fork), only writes the plane bases.
 3. **`banc_sprites.lua`**: hijacks the object list, splits each object into 16×16 tiles and converts each code
    through the table of its **slot** (bits 13-15 of Y): 0 common bank, 1 stage, 2/3 characters of P1/P2, 4 graphics
-   file of the scene, 6/7 players 3/4. Writes the converted list into both object banks.
+   file of the scene, 5 HSFA bank (core patch 0036: `BANC_COMMUN_HSFA`, else the build's `banques_hx/emplacement5.txt`;
+   bench Lua of `work/emplacement5`, see [slot 5](../methodes/emplacement-5.md)), 6/7 players 3/4. Writes the converted list
+   into both object banks.
    `BANC_LAT4` (§146) delays the file change of slot 4 while its objects are on screen.
 
 ⚠ A Lua tap set before `banc_sprites.lua` sees the converted list: read `BANC_OMBRE` (§106). `banc_mem.lua` must

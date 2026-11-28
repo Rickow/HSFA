@@ -3,8 +3,9 @@
 #
 #   lance_emu [options] [--] <commande…>      lance la commande (attend une place libre si la machine est pleine)
 #   lance_emu --liste                         ce qui tourne et pour qui (+ émulateurs « hors registre » vus par ps)
-#   lance_emu --arrete AGENT|PID [--delai S]  arrête PAR PID ENREGISTRÉ (groupe du processus) : SIGTERM, puis kill -9
-#                                             après S secondes (défaut 8) ; jamais pkill -f / pgrep -f
+#   lance_emu --arrete AGENT|PID [--delai S]  arrête PAR PID ENREGISTRÉ (groupe du processus) : d'abord les lanceurs EN
+#                                             ATTENTE de place de cet agent (ils ne lanceront jamais), puis les émulateurs :
+#                                             SIGTERM, puis kill -9 après S secondes (défaut 8) ; jamais pkill -f / pgrep -f
 #   lance_emu --places [N]                    nombre de places de la machine (lit, ou écrit dans registre_emu/places.conf)
 #   lance_emu --nettoie                       retire du registre les entrées dont le processus est mort
 #
@@ -23,10 +24,19 @@
 # le verrou est hérité par l'émulateur (la place reste prise tant qu'il vit, même si lance_emu est tué).
 # Registre : registre_emu/actifs/<pid>.tsv (pid, pgid, début noyau, agent, début, place, dossier, empreinte, commande),
 # retiré à la sortie ; historique : registre_emu/journal.tsv. Code de sortie = celui de la commande.
+# (outillage 2, 17/11 ; journal de banc_unique du 16/11 : un lanceur en attente survivait à l'arrêt de son banc et lançait
+# plus tard dans le dossier d'une partie relancée ; un MAME ignorait le TERM transmis) :
+#  - lanceur EN ATTENTE de place : inscrit dans registre_emu/attente/<pid de lance_emu>.tsv (pid, début noyau, agent,
+#    début, dossier, commande) ; --liste le montre, --arrete AGENT|PID le tue (SIGTERM : il sort, code 143, SANS lancer) ;
+#  - SIGTERM / SIGINT / SIGHUP reçu par lance_emu pendant que l'émulateur tourne : transmis à son GROUPE, puis kill -9 du
+#    groupe s'il vit encore après LANCE_EMU_DELAI secondes (défaut 8) ; lance_emu ne rend la main qu'émulateur mort :
+#    « kill <PID de lance_emu> » suffit donc à un appelant pour tout arrêter, sans orphelin ;
+#  - empreinte.py : à côté du script, sinon LANCE_EMU_EMPREINTE (chemin) ; format de actifs/*.tsv inchangé.
 set -u
 ICI=$(dirname "$(readlink -f "$0")")
 REG=${LANCE_EMU_REGISTRE:-$ICI/registre_emu}
-mkdir -p "$REG/actifs" "$REG/places"
+mkdir -p "$REG/actifs" "$REG/places" "$REG/attente"
+DELAI_KILL=${LANCE_EMU_DELAI:-8}
 EMUS='^(mame[A-Za-z0-9._-]*|cps2f[A-Za-z0-9._-]*|hsfa_run|retroarch[A-Za-z0-9._-]*|[Pp][Pp][Ss][Ss][Pp][Pp][A-Za-z0-9._-]*|[Pp][Cc][Ss][Xx]2[A-Za-z0-9._-]*)$'
 
 places() {
@@ -65,6 +75,17 @@ liste() {
     fi
   done
   [ $n = 0 ] && echo "registre : rien ne tourne"
+  local a=0
+  for f in "$REG"/attente/*.tsv; do
+    [ -e "$f" ] || continue
+    IFS=$'\t' read -r A_PID A_DN A_AGENT A_DEBUT A_CWD A_CMD < "$f"
+    if vivant "$A_PID" "$A_DN"; then
+      [ $a = 0 ] && echo "EN ATTENTE d'une place (lance_emu, rien de lancé) :"; a=$((a + 1))
+      printf '  %-7s %-16s depuis %s %s\n' "$A_PID" "$A_AGENT" "$A_DEBUT" "$(echo "$A_CMD" | cut -c1-80)"
+    else
+      rm -f "$f"
+    fi
+  done
   # hors registre : émulateurs vus par ps (1er mot de la commande) dont le groupe n'est pas enregistré
   local h=0
   while read -r pid pgid et a0 rest; do
@@ -88,8 +109,24 @@ occupees() {  # nombre de verrous de place tenus (essai non bloquant sur chacun)
   echo $o
 }
 
+arrete_attente() {  # lanceurs en attente de place (agent ou PID de lance_emu) : SIGTERM, ils sortent sans lancer
+  local cible=$1 f n=0 t
+  for f in "$REG"/attente/*.tsv; do
+    [ -e "$f" ] || continue
+    IFS=$'\t' read -r A_PID A_DN A_AGENT A_DEBUT A_CWD A_CMD < "$f"
+    [ "$A_AGENT" = "$cible" ] || [ "$A_PID" = "$cible" ] || continue
+    if ! vivant "$A_PID" "$A_DN"; then rm -f "$f"; continue; fi
+    kill -TERM "$A_PID" 2>/dev/null; n=$((n + 1))
+    echo "$A_PID ($A_AGENT) : lanceur EN ATTENTE -> SIGTERM (ne lancera pas)"
+    t=0; while vivant "$A_PID" "$A_DN" && [ $t -lt 20 ]; do sleep 0.25; t=$((t + 1)); done
+    if vivant "$A_PID" "$A_DN"; then kill -KILL "$A_PID" 2>/dev/null; rm -f "$f"; echo "$A_PID : lanceur toujours vivant après 5 s -> kill -9"; fi
+  done
+  ATT_TUES=$n
+}
+
 arrete() {
   local cible=$1 delai=${2:-8} f trouve=0 pids=()
+  ATT_TUES=0; arrete_attente "$cible"; [ "$ATT_TUES" -gt 0 ] && trouve=1
   for f in "$REG"/actifs/*.tsv; do
     [ -e "$f" ] || continue
     lit_entree "$f"
@@ -101,6 +138,7 @@ arrete() {
     fi
   done
   [ $trouve = 0 ] && { echo "rien d'enregistré pour « $cible » (lance_emu --liste)"; return 1; }
+  [ ${#pids[@]} = 0 ] && return 0
   local t=0 x p dn pg reste
   while [ $t -lt "$delai" ]; do
     reste=0
@@ -115,10 +153,12 @@ arrete() {
       echo "$p : toujours vivant après ${delai} s -> kill -9"
     fi
   done
+  ATT_TUES=0; arrete_attente "$cible"     # un lanceur qui attendait encore pendant l'arrêt
   return 0
 }
 
-nettoie() { local f; for f in "$REG"/actifs/*.tsv; do [ -e "$f" ] || continue; lit_entree "$f"; vivant "$E_PID" "$E_DN" || { echo "retiré : $E_PID $E_AGENT"; rm -f "$f"; }; done; }
+nettoie() { local f; for f in "$REG"/actifs/*.tsv; do [ -e "$f" ] || continue; lit_entree "$f"; vivant "$E_PID" "$E_DN" || { echo "retiré : $E_PID $E_AGENT"; rm -f "$f"; }; done
+  for f in "$REG"/attente/*.tsv; do [ -e "$f" ] || continue; IFS=$'\t' read -r A_PID A_DN A_AGENT _r < "$f"; vivant "$A_PID" "$A_DN" || { echo "retiré (attente) : $A_PID $A_AGENT"; rm -f "$f"; }; done; }
 
 # ------------------------------------------------------------------ commandes de gestion
 case "${1:-}" in
@@ -128,7 +168,7 @@ case "${1:-}" in
   --places) if [ -n "${2:-}" ]; then [ "$2" -ge 1 ] 2>/dev/null || { echo "nombre invalide" >&2; exit 2; }; echo "$2" > "$REG/places.conf"; fi
             echo "places : $(places) (occupées : $(occupees))"; exit 0;;
   --nettoie) nettoie; exit 0;;
-  ""|-h|--help) sed -n '2,29p' "$0"; exit 0;;
+  ""|-h|--help) sed -n '2,38p' "$0"; exit 0;;
 esac
 
 # ------------------------------------------------------------------ lancement
@@ -166,7 +206,8 @@ fi
 # empreinte AVANT de prendre une place (un mauvais banc ne doit rien lancer)
 EMPL="-"
 if [ -n "$EMU" ]; then
-  T=$(mktemp); python3 "$ICI/empreinte.py" commande --sortie "$T" -- "$@" > /dev/null 2> "$T.err"; c=$?
+  EMPY=$ICI/empreinte.py; [ -e "$EMPY" ] || EMPY=${LANCE_EMU_EMPREINTE:-$EMPY}
+  T=$(mktemp); python3 "$EMPY" commande --sortie "$T" -- "$@" > /dev/null 2> "$T.err"; c=$?
   if [ $c != 0 ] && [ $c != 86 ]; then
     cat "$T.err" >&2; rm -f "$T" "$T.err"
     if [ -n "${ATTENDU_MD5:-}${ATTENDU_REF:-}" ]; then echo "lance_emu : ARRÊT, empreinte attendue mais incalculable (code $c)" >&2; exit 86; fi
@@ -182,8 +223,13 @@ if [ -n "$EMU" ]; then
   [ "$T" != /dev/null ] && rm -f "$T"
 fi
 
-# place libre (verrou flock tenu par ce processus et hérité par l'émulateur)
-N=$(places); PLACE=""; dit=0; t0=$(date +%s)
+# place libre (verrou flock tenu par ce processus et hérité par l'émulateur) ; l'attente est INSCRITE (attente/<pid>.tsv)
+# et interruptible : SIGTERM / SIGINT / SIGHUP -> sortie 143 sans rien lancer (« sleep & wait » : le piège joue tout de suite)
+N=$(places); PLACE=""; dit=0; t0=$(date +%s); ATT=""; SLP=""
+fin_attente() { [ -n "$SLP" ] && kill "$SLP" 2>/dev/null; [ -n "$ATT" ] && rm -f "$ATT"
+  printf '%s\tabandon\t%s\t%s\tattente\t-\t%s\n' "$(date '+%F %T')" "$$" "$AGENT" "$(printf '%q ' "$@" | tr '\t\n' '  ' | cut -c1-200)" >> "$REG/journal.tsv"
+  echo "lance_emu : arrêté pendant l'attente d'une place ($AGENT) : rien n'a été lancé" >&2; exit 143; }
+trap 'fin_attente "$@"' TERM INT HUP
 while :; do
   for k in $(seq 1 "$N"); do
     exec {FDP}>>"$REG/places/place.$k"
@@ -191,9 +237,15 @@ while :; do
     exec {FDP}>&-
   done
   [ $ATTENTE = 0 ] && { echo "lance_emu : $N places prises (--sans-attente)" >&2; exit 75; }
-  [ $dit = 0 ] && { echo "lance_emu : $N places prises, attente d'une place ($AGENT)…" >&2; dit=1; }
-  sleep $((3 + RANDOM % 5)); N=$(places)
+  if [ $dit = 0 ]; then
+    echo "lance_emu : $N places prises, attente d'une place ($AGENT)…" >&2; dit=1
+    ATT=$REG/attente/$$.tsv
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$$" "$(debut_noyau $$)" "$AGENT" "$(date '+%F %T')" "$PWD" "$(printf '%q ' "$@" | tr '\t\n' '  ')" \
+      > "$REG/attente/.$$.tmp" && mv "$REG/attente/.$$.tmp" "$ATT"
+  fi
+  sleep $((3 + RANDOM % 5)) & SLP=$!; wait "$SLP"; SLP=""; N=$(places)
 done
+trap - TERM INT HUP; [ -n "$ATT" ] && rm -f "$ATT"
 [ $dit = 1 ] && echo "lance_emu : place $PLACE obtenue après $(( $(date +%s) - t0 )) s" >&2
 
 export HSFA_AGENT=$AGENT
@@ -210,8 +262,16 @@ fin() {
   [ -n "$PID" ] && rm -f "$REG/actifs/$PID.tsv"
   [ -n "$PID" ] && printf '%s\tfin\t%s\t%s\tcode=%s\t%ss\n' "$(date '+%F %T')" "$PID" "$AGENT" "$c" "$(( $(date +%s) - DEBUT ))" >> "$REG/journal.tsv"
 }
-transmet() {  # signal reçu par lance_emu -> au groupe de l'émulateur
-  [ -n "$PID" ] && kill -"$1" -- "-$PID" 2>/dev/null
+transmet() {  # signal reçu par lance_emu -> au groupe de l'émulateur, puis kill -9 du groupe après DELAI_KILL s
+  [ -n "$PID" ] || return 0
+  kill -"$1" -- "-$PID" 2>/dev/null
+  local t=0
+  while [ -d "/proc/$PID" ] && [ "$(debut_noyau "$PID")" = "$DN" ] && [ $t -lt $((DELAI_KILL * 4)) ]; do sleep 0.25; t=$((t + 1)); done
+  if [ -d "/proc/$PID" ] && [ "$(debut_noyau "$PID")" = "$DN" ]; then
+    kill -KILL -- "-$PID" 2>/dev/null
+    echo "lance_emu : $PID toujours vivant ${DELAI_KILL} s après SIG$1 -> kill -9 du groupe" >&2
+    printf '%s\tkill9\t%s\t%s\tapres SIG%s\n' "$(date '+%F %T')" "$PID" "$AGENT" "$1" >> "$REG/journal.tsv"
+  fi
   return 0
 }
 trap 'transmet TERM' TERM; trap 'transmet INT' INT; trap 'transmet HUP' HUP

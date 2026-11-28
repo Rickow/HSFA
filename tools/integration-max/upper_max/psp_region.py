@@ -19,7 +19,9 @@ Accepted editions (DISC_ID of PSP_GAME/PARAM.SFO):
                            6 lines of text (END26, END29, BD26, BD28) spell "Shadowloo" where the European disc and
                            the Anthology spell "Shadaloo": `normalise()` rewrites them, so the build gets the same
                            files as from the European disc (fingerprints checked).
-  ULJM*      Japan         refused (other code layout and Japanese texts; not converted).
+  ULJM05082  Japan v1.01   (Street Fighter Zero 3 Double Upper) recognised, not supported yet (other code layout and
+                           Japanese texts; not converted): RefusJapon, with a French / English message.
+  ULJM*      Japan, other  refused (other code layout and Japanese texts; not converted).
 
 No game data here: only sizes, md5 fingerprints, addresses and the 6 text rules (record, line, x shift).
 """
@@ -67,6 +69,16 @@ class Refus(Exception):
     pass
 
 
+class RefusJapon(Refus):
+    """Japanese disc recognised (ULJM-05082), not supported yet"""
+    pass
+
+
+# Japanese disc (Street Fighter Zero 3 Double Upper, ULJM-05082 v1.01): recognised, not supported yet
+JAPON = {"ULJM05082": dict(nom="Street Fighter Zero 3 Double Upper (ULJM-05082)",
+                           boot=(3692480, "424d0fb7fa1d1c4c4c61fb298ef07cc3"))}
+
+
 def md5(d):
     return hashlib.md5(d).hexdigest()
 
@@ -89,6 +101,20 @@ def version(iso):
     ident = disc_id(iso)
     if ident in VERSIONS: return ident, VERSIONS[ident]
     acceptees = " ou ".join(v["nom"] for v in VERSIONS.values())
+    if ident in JAPON:
+        j = JAPON[ident]
+        try:
+            b = iso_psp.lit(iso, BOOT)
+            detail = "BOOT.BIN md5 %s%s" % (md5(b), ", v1.01" if (len(b), md5(b)) == j["boot"] else
+                                            ", autre version / other version")
+        except Exception:                                  # noqa : le message reste clair sans BOOT.BIN
+            detail = "BOOT.BIN illisible / unreadable"
+        en = " or ".join(v["nom"].replace("europeen", "European").replace("americain", "American")
+                         for v in VERSIONS.values())
+        raise RefusJapon("Disque japonais reconnu : %s (%s). Il n'est pas encore pris en charge : il faut le disque "
+                         "d'origine de Street Fighter Alpha 3 MAX, %s.\nJapanese disc recognised: %s (%s). It is not "
+                         "supported yet: the original Street Fighter Alpha 3 MAX disc is needed, %s."
+                         % (j["nom"], detail, acceptees, j["nom"], detail, en))
     quoi = REFUSES.get(ident[:4])
     raise Refus("ISO PSP %s : %s n'est pas prise en charge%s. Acceptees : le disque d'origine de Street Fighter "
                 "Alpha 3 MAX, %s." % (ident, "l'edition %s" % quoi if quoi else "cette ISO",

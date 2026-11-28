@@ -1,0 +1,174 @@
+From 3fda0823d33b6930e3d0f365493a70ffec5457fd Mon Sep 17 00:00:00 2001
+From: Rickow <30348240+Rickow@users.noreply.github.com>
+Date: Tue, 24 Nov 2026 09:03:27 +0100
+Subject: [PATCH] HSFA (patch 0038): per-game 68000 clock (config key cpu_68k)
+ while the CPU clock option is Auto
+
+Config key "cpu_68k=<percent>" (25-400) of the game archive: the 68000 of Cps2Frame runs at that clock while the
+frontend's CPU clock is "Auto" (nHsfaCpuAuto; Auto when the frontend says nothing). Any explicit CPU clock replaces
+it (never multiplied). Same rounding as the libretro option (140 -> 358/256), so the key gives the same frames as the
+option at that value. Without the key nothing changes.
+
+libretro (HSFA cores): the option gets its own key "fbneo-hsfa-cpu-clock" with "Auto" first and by default: RetroArch
+writes every option, defaults included, to the core's .opt file, so a "100%" saved by an older core could not be told
+from a chosen 100 %. hsfa_run: CPUSPEED also serves the new key (CPUSPEED=Auto|<n>%).
+---
+ hsfa/hsfa_run.c                      |  2 +-
+ src/burn/drv/capcom/cps.h            |  2 ++
+ src/burn/drv/capcom/cps_hsfa.cpp     | 23 +++++++++++++++++++++++
+ src/burn/drv/capcom/cps_run.cpp      |  2 +-
+ src/burner/libretro/retro_common.cpp | 20 ++++++++++++++++++++
+ 5 files changed, 47 insertions(+), 2 deletions(-)
+
+diff --git a/hsfa/hsfa_run.c b/hsfa/hsfa_run.c
+index 1723acd..e332a00 100644
+--- a/hsfa/hsfa_run.c
++++ b/hsfa/hsfa_run.c
+@@ -514,7 +514,7 @@ static bool environment(unsigned cmd, void *data)
+ 	case RETRO_ENVIRONMENT_GET_VARIABLE: {
+ 		struct retro_variable *v = data;
+ 		v->value = NULL;
+-		if (getenv("CPUSPEED") && !strcmp(v->key, "fbneo-cpu-speed-adjust")) { v->value = getenv("CPUSPEED"); return true; }
++		if (getenv("CPUSPEED") && (!strcmp(v->key, "fbneo-cpu-speed-adjust") || !strcmp(v->key, "fbneo-hsfa-cpu-clock"))) { v->value = getenv("CPUSPEED"); return true; }	/* (patch 0038) CPUSPEED=Auto|<n>% */
+ 		if (!strcmp(v->key, "fbneo-allow-depth-32")) { v->value = "enabled"; return true; }
+ 		/* (agent_options) HSFA_VARS="cle=valeur;..." : options du coeur (ex. DIP fbneo-dipswitch-<jeu>-<nom>) ;
+ 		   HSFA_VARS2 remplace HSFA_VARS a partir de l'image HSFA_VARS2_IMAGE (changement en cours de partie) */
+diff --git a/src/burn/drv/capcom/cps.h b/src/burn/drv/capcom/cps.h
+index feee089..8243a25 100644
+--- a/src/burn/drv/capcom/cps.h
++++ b/src/burn/drv/capcom/cps.h
+@@ -549,6 +549,8 @@ extern INT32 bHsfaGfx20;							// (patch 0025) codes d'objets sur 20 bits (bits
+ #define HSFA_S3_ADR(r)		(0x2000000 + (((UINT32)(r) & 0x3FFF) << 9))
+ INT32 HsfaInit();
+ INT32 HsfaExit();
++INT32 HsfaCpuSpeedAdjust();						// (patch 0038)
++extern INT32 nHsfaCpuAuto;
+ void HsfaFrameDone();
+ extern UINT8 HsfaFluxDip;
+ extern UINT8 HsfaOptDip[7];							// (agent_options) DIP B..H : reglages de l'ecran OPTION
+diff --git a/src/burn/drv/capcom/cps_hsfa.cpp b/src/burn/drv/capcom/cps_hsfa.cpp
+index c44f73b..16f3087 100644
+--- a/src/burn/drv/capcom/cps_hsfa.cpp
++++ b/src/burn/drv/capcom/cps_hsfa.cpp
+@@ -87,6 +87,11 @@ static UINT16 nCfgMarqueUpper = 0;
+ // option font, select previews; never the HUD). The original games never emit slot 5 (measured 22/11 on the graft,
+ // with and without MAX). Key "commun_hsfa=<N>" of the config; without it slot 5 stays empty (tiles removed, as before)
+ static INT32 nCfgCommunHsfa = 0;
++// (patch 0038) 68000 clock of the game: key "cpu_68k=<percent>" of the config (25-400), used while the frontend's
++// "CPU clock" is Auto (nHsfaCpuAuto: Auto when the frontend says nothing); an explicit CPU clock replaces it (never a
++// product of both). Same rounding as the libretro option (140 -> 358/256). Without the key, nothing changes.
++INT32 nHsfaCpuAuto = 1;
++static INT32 nCfgCpu68k = 0, nCfgCpu68kAdj = 0x0100, nCpuAdjVu = -1;
+ static UINT32 nCfgPtrAnim = 0xFF3E48;				// pointeur d'animation de l'emplacement 4 (SFA3) / $FF40BC (Upper)
+ static INT32 nCfgGfxIntro = 456;					// fichier de l'emplacement 4 tant que le pointeur est nul
+ static INT32 bCfgPlans = 0;							// 1 = bases de plans du fork (Upper), 0 = renumerotation (SFA3)
+@@ -261,6 +266,11 @@ static void HsfaParseConfig(const char *s, UINT32 n)
+ 		else if (strcmp(k, "base_upper") == 0) nCfgBaseUpper = strtoul(v, NULL, 16);
+ 		else if (strcmp(k, "marque_upper") == 0) nCfgMarqueUpper = (UINT16)strtoul(v, NULL, 16);
+ 		else if (strcmp(k, "commun_hsfa") == 0) nCfgCommunHsfa = strtol(v, NULL, 10);	// (patch 0036)
++		else if (strcmp(k, "cpu_68k") == 0) {					// (patch 0038)
++			INT32 n = strtol(v, NULL, 10);
++			nCfgCpu68k = (n >= 25 && n <= 400) ? n : 0;
++			nCfgCpu68kAdj = (INT32)((double)nCfgCpu68k * 256.0 / 100.0 + 0.5);
++		}
+ 		else if (strcmp(k, "ptr_anim") == 0) nCfgPtrAnim = strtoul(v, NULL, 16);
+ 		else if (strcmp(k, "gfx_intro") == 0) nCfgGfxIntro = strtol(v, NULL, 10);
+ 		else if (strcmp(k, "lat4") == 0) nCfgLat4 = strtol(v, NULL, 10);
+@@ -291,6 +301,18 @@ static void HsfaParseConfig(const char *s, UINT32 n)
+ 	}
+ }
+ 
++// (patch 0038) clock factor of the 68000 for Cps2Frame (/ 0x100): the key while CPU clock is Auto, else the option
++INT32 HsfaCpuSpeedAdjust()
++{
++	INT32 a = (nHsfaCpuAuto && nCfgCpu68k) ? nCfgCpu68kAdj : nBurnCPUSpeedAdjust;
++	if (HsfaMode && a != nCpuAdjVu) {
++		if (nHsfaCpuAuto && nCfgCpu68k) bprintf(0, _T("HSFA : 68000 clock %d%% (key cpu_68k, CPU clock Auto)\n"), nCfgCpu68k);
++		else bprintf(0, _T("HSFA : 68000 clock %d%% (CPU clock)\n"), (a * 100 + 128) / 256);
++		nCpuAdjVu = a;
++	}
++	return a;
++}
++
+ static void HsfaParseCarte(const char *s, UINT32 n)
+ {
+ 	char line[256];
+@@ -1871,6 +1893,7 @@ INT32 HsfaExit()
+ 	nCfgLat4 = 1; nCfgLat4Max = 10;
+ 	nCfgPlans[0] = nCfgPlans[1] = nCfgPlans[2] = 0;
+ 	nCfgCommunHsfa = 0;								// (patch 0036)
++	nCfgCpu68k = 0; nCfgCpu68kAdj = 0x0100; nCpuAdjVu = -1;			// (patch 0038)
+ 	HsfaMode = 0;
+ 	HsfaHyper = 0;
+ 	nCpsGfxLenMin = 0;
+diff --git a/src/burn/drv/capcom/cps_run.cpp b/src/burn/drv/capcom/cps_run.cpp
+index d0d1493..60da280 100644
+--- a/src/burn/drv/capcom/cps_run.cpp
++++ b/src/burn/drv/capcom/cps_run.cpp
+@@ -443,7 +443,7 @@ INT32 Cps2Frame()
+ 	SekNewFrame();
+ 	if (!Cps2DisableQSnd) QsndNewFrame();
+ 
+-	nCpsCycles = (INT32)(((INT64)nCPS68KClockspeed * nBurnCPUSpeedAdjust) / 0x0100);
++	nCpsCycles = (INT32)(((INT64)nCPS68KClockspeed * HsfaCpuSpeedAdjust()) / 0x0100);	// (HSFA, patch 0038)
+ 	SekOpen(0);
+ 	SekSetCyclesScanline(nCpsCycles / nCpsNumScanlines);
+ 
+diff --git a/src/burner/libretro/retro_common.cpp b/src/burner/libretro/retro_common.cpp
+index 49ae0a0..8fdbfa2 100644
+--- a/src/burner/libretro/retro_common.cpp
++++ b/src/burner/libretro/retro_common.cpp
+@@ -252,16 +252,29 @@ static struct retro_core_option_v2_definition var_fbneo_frameskip_manual_thresho
+ 	"33"
+ };
+ static struct retro_core_option_v2_definition var_fbneo_cpu_speed_adjust = {
++#ifdef HSFA_CORE
++	// (HSFA, patch 0038) own key with "Auto" (default): RetroArch saves every option, defaults included, so a "100%"
++	// saved by an older core cannot be told from a chosen 100 %; with a new key the older saved value is not read
++	"fbneo-hsfa-cpu-clock",
++#else
+ 	"fbneo-cpu-speed-adjust",
++#endif
+ 	"CPU clock",
+ 	NULL,
+ 	"Change emulated cpu frequency for various systems, by increasing you can fix native slowdowns in some games, by decreasing you can help performance on low-end devices",
+ 	NULL,
+ 	NULL,
+ 	{
++#ifdef HSFA_CORE
++		{ "Auto", NULL },									// (patch 0038) the game's clock (key cpu_68k), else 100 %
++#endif
+ 		PERCENT_VALUES
+ 	},
++#ifdef HSFA_CORE
++	"Auto"
++#else
+ 	"100%"
++#endif
+ };
+ static struct retro_core_option_v2_definition var_fbneo_diagnostic_input = {
+ 	"fbneo-diagnostic-input",
+@@ -985,6 +998,9 @@ void set_environment()
+ 
+ 	var_fbneo_cpu_speed_adjust.desc                        = RETRO_CPUSPEED_CAT_DESC;
+ 	var_fbneo_cpu_speed_adjust.info                        = RETRO_CPUSPEED_CAT_INFO;
++#ifdef HSFA_CORE
++	var_fbneo_cpu_speed_adjust.info = "Auto: the clock chosen for the game by the build (e.g. 140 % for Hyper + Arcade), else 100 %. Any other value replaces it. A weak device can pick 100 %.";	// (patch 0038)
++#endif
+ 	vars_systems.push_back(&var_fbneo_cpu_speed_adjust);
+ 
+ #ifdef USE_CYCLONE
+@@ -1616,6 +1632,10 @@ void check_variables(void)
+ 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+ 	{
+ 		nBurnCPUSpeedAdjust = percent_parser(var.value);
++#ifdef HSFA_CORE
++		extern INT32 nHsfaCpuAuto;
++		nHsfaCpuAuto = (strcmp(var.value, "Auto") == 0);		// (patch 0038) "Auto" -> 100 % here, key cpu_68k in Cps2Frame
++#endif
+ 	}
+ 
+ 	var.key = var_fbneo_allow_depth_32.key;
+-- 
+2.53.0
+

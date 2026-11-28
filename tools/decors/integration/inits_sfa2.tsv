@@ -1,0 +1,45 @@
+# inits_sfa2.tsv — positions de départ (X0, Y0) des plans s1 / s3 par décor de SFA2 (sections INI1 / INI3 du lot) ;
+# decor = numéro D4 ($50-$72).
+# Source : arcade sfa2u, immédiats des états d'init des gestionnaires de plans (tables $1A8AA et $1B842) lus dans son
+# programme 68K par inits_sfa2.py (atelier decors_proto, hors dépôt) ; relevé du 12/11/2026.
+# Mesure sur l'ARCADE (sfa2u), versée au dépôt par exception accordée par l'utilisateur (docs/ATTENTES-ET-DECISIONS.md,
+# 23-24/11/2026), même statut que classes_mesurees.tsv : des NUMÉROS relevés une fois, lus tels quels par
+# convertit_decors.py (lot SFA2 des décors importés). Aucun octet d'arcade n'entre dans le jeu : ces nombres ne sont
+# ni du code ni des données copiées, ils paramètrent le lot fait depuis l'ISO du joueur.
+decor	perso	plan	X0	Y0	gestionnaire_arcade
+$50	Ryu	s1	448	0	$1A8D2
+$52	Ken	s1	192	0	$1A8EE
+$54	Akuma	s1	192	0	$1A922
+$56	Charlie	s1	400	256	$1A974
+$58	Chun-Li	s1	448	0	$1AADC
+$5A	Adon	s1	64	0	$1AAF8
+$5C	Sodom	s1	448	256	$1AB2A
+$5E	Guy	s1	448	0	$1AB72
+$60	Birdie	s1	448	0	$1AB8E
+$62	Rose	s1	192	0	$1ABAA
+$64	M.Bison	s1	64	0	$1AC82
+$66	Sagat	s1	448	0	$1ACA6
+$68	Dan	s1	448	0	$1ACC2
+$6A	Sakura	s1	448	0	$1ACDE
+$6C	Rolento	s1	8	0	$1ACFA
+$6E	Dhalsim	s1	448	0	$1ADB6
+$70	Zangief	s1	448	0	$1ADD2
+$72	Gen	s1	448	0	$1ADEE
+$50	Ryu	s3	320	0	$1B86A
+$52	Ken	s3	448	0	$1B890
+$54	Akuma	s3	320	0	$1B8AC
+$56	Charlie	s3	448	0	$1B998
+$58	Chun-Li	s3	448	0	$1B9B4
+$5A	Adon	s3	448	0	$1BA42
+$5C	Sodom	s3	448	0	$1BA5E
+$5E	Guy	s3	416	0	$1BA7A
+$60	Birdie	s3	448	0	$1BAA0
+$62	Rose	s3	448	0	$1BABC
+$64	M.Bison	s3	448	0	$1BAD8
+$66	Sagat	s3	320	0	$1BAFA
+$68	Dan	s3	448	0	$1BB20
+$6A	Sakura	s3	448	0	$1BB3C
+$6C	Rolento	s3	448	0	$1BB58
+$6E	Dhalsim	s3	320	0	$1BC3E
+$70	Zangief	s3	448	0	$1BC64
+$72	Gen	s3	448	16	$1BCBE

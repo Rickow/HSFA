@@ -5,7 +5,7 @@ comme pour les cœurs libretro `fbneo_hsfa` / `fbneo_hsfaws`). Mêmes zips de je
 
 - **Base** : FBNeo officiel `84faab7` (2026-06-02), base commune exacte (merge-base) du libretro/FBNeo `af5d3f3` des
   patchs du dépôt ; `src/burn` y est identique.
-- **Chaîne** : `patches/fbneo/` dans l'ordre de son README (0001-0027 avec 0007b, 0021b, 0021c, puis 0029, 0030, 0031 et 0032),
+- **Chaîne** : `patches/fbneo/` dans l'ordre de son README (0001-0027 avec 0007b, 0021b, 0021c, puis 0029, 0030, 0031, 0032, 0033, 0036, 0037 et 0038 ; 0033, pilote `sfa3hamhsfa`, depuis la v0.1.13),
   parties `src/burner/libretro` et fichiers générés exclus ; puis les patchs Windows de ce dossier :
   - `W01` construction (pilotes HSFA, flux Ogg) ;
   - `W02` ROM reconstruites acceptées par leur nom (CRC différents), chemin de l'archive transmis au pilote (flux, rejeu) ;
@@ -15,6 +15,10 @@ comme pour les cœurs libretro `fbneo_hsfa` / `fbneo_hsfaws`). Mêmes zips de je
   - `W06` rembobinage (*Game → Rewind*) et run-ahead (*Video → RunAhead*) passent aussi par les zones HSFA des états
     (0010, 0029 / 0032), comme les états en fichier (`W03`) : avant, après un retour en arrière ou avec le run-ahead, son
     décalé et, pour Upper / Hyper, transparence des objets non restaurée.
+  - `W07` *Misc → CPU clock* « Auto » (patch 0038) : par défaut, l'horloge du 68000 est celle de l'archive du jeu (clé
+    `cpu_68k`, ex. 140 % pour Hyper + Arcade), sinon 100 % ; une valeur choisie dans la boîte *CPU clock* la remplace ;
+    *Reset CPU clock* revient à Auto. `.ini` du jeu : ligne `hsfa_cpu_auto 0/1` ; un `.ini` plus ancien (sans cette ligne)
+    est en Auto si son `cpu` vaut `0x0100`, explicite sinon. Netplay : Auto de chaque côté.
 - **Recette** : `construire.sh <dépôt HSFA> <dossier de travail>` (compilation croisée MinGW-w64 depuis Linux, ~15 min).
 - **Réglages** : options HSFA dans les DIP de FBNeo (mêmes valeurs par défaut que les options du cœur RetroArch).
   Les états de RetroArch ne se chargent pas dans l'autonome (formats différents), et inversement.

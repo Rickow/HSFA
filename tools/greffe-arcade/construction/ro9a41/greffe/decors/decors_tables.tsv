@@ -1,0 +1,24 @@
+nom	genre	upper	cote	e	lecture	avant	place	sfa2	sfa1	valeurs	note
+PALO	dec	707d10	upper	2	c0	2000	4000	PLOB	PLOB	-	OBJ palettes of the stage (6 palettes read by 0x4AA78 / 0x4B270 copies) ; imported : first 6 palettes of PLOB (E3 may refine)
+PAL1	dec	70e560	upper	2	400	8000	e000	PAL1	-	-	scroll1 palettes (32 palettes) ; SFA1 has no scroll1
+PAL2	dec	7147e0	upper	2	400	8000	10000	PAL2	PAL2	-	scroll2 palettes (32 palettes)
+PAL3	dec	71d420	upper	2	3e0	8000	d000	PAL3	PAL3	-	scroll3 palettes (31 palettes)
+LST1	dec:bib1	747f30	upper	2	80	1000	1400	LST1	-	-	scroll1 block lists (128 o copied to $B1C8(A5)) ; imported bytes renumbered after Upper's BIB1 blocks
+LST2	dec	7480d4	upper	2	20	1800	2000	LST2	LST2	-	scroll2 page lists (32 o) ; imported bytes = family numbers (read by the family copies)
+LST3	dec	748344	upper	2	80	1800	2400	LST3	LST3	-	scroll3 page lists (128 o) ; imported bytes = family numbers
+TYP1	directe	747ee0	upper	2	-	0	200	TYP1	TYP1	-	scroll1 type (byte read at T + $100 + 1)
+INIT_A	directe	614600	upper	4	-	0	200	INI1	INI1	-	scroll1 start positions (X0, Y0) ; second reader at T + 2
+INIT_B	directe	6146a0	upper	4	-	0	200	INI3	INI3	-	scroll3 start positions (X0, Y0) ; second reader at T + 2
+CPSB	directe	614cd0	upper	4	-	0	200	CPSB	CPSB	-	CPS-B layer order ; second reader at T + 2
+C174	directe	6134e0	upper	2	-	0	100	C174	C174	-	floor parameter ($174)
+C176	directe	613530	upper	2	-	0	100	C176	C176	-	floor parameter ($176)
+ROUND	directe	5c87d0	hyper:37bdfc,37be8c	2	-	0	100	-	-	64=2a,72=22,a2=02	ROUND colour (Hyper native readers) ; imported = entry of the Upper stage given here
+BIB1	bib	69b830	upper	80	-	0	8000	BIB1	-	-	scroll1 block library (Upper blocks then SFA2 blocks, super-tile numbers rebased on SUP1)
+ORDRE	code	6147b0	upper	4	-	-	-	-	-	64=0a,72=0a,a2=0a	plane order handler (0x151B80)
+GEST1	code	614850	upper	4	-	-	-	-	-	64=00,72=0a,a2=0a	scroll1 handler
+GEST2	code	6149b0	upper	4	-	-	-	-	-	64=f3:1559d0,72=f3:1559d0,a2=f4:1559d0	scroll2 handler (family copy of the head)
+GEST3	code	614ad0	upper	4	-	-	-	-	-	64=@DECOR_S3_64,72=f3:157510,a2=f4:1575b0	scroll3 handler (Bison SFA2 : 68K of the stage)
+EFFT	code	6135a0	upper	4	-	-	-	-	-	64=0a,a2=0a	stage effect
+SCENE	code	60b400	upper	4	-	-	-	-	-	64=00,72=00,a2=00	ending scene background (0x2CAC0, low zone)
+OBJ	dec:liste	950ce0	upper	2	10	0	1000	-	-	-	stage objects (lists of 16-byte records read by 0x4C1B0, zone copy) ; imported : one empty list (jalon B, D-E3-2 : plans only) ; only with DECORS_OBJ=1
+ANIO	dec:anio	971e70	upper	2	-	6000	8000	ANIU+ANIM	ANIU+ANIM	-	roots of the stage animations (T_971E70, read by 0xFDC10 with $100 and by 0x2135A0 entry 0) : head 40 -> 93, Upper block (roots + step runs, closed by construction) copied after it, the ANIU+ANIM sections of both lots before it ; steps hold absolute longs only (frames, jumps : they keep reading the originals) ; only with DECORS_OBJETS=1 (E3)

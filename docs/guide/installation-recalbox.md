@@ -4,7 +4,8 @@ Full French guide, with sources: [tools/recalbox/LISEZMOI-recalbox.md](../../too
 
 > **Tested by the user on a Raspberry Pi 3B (Recalbox 10, 32-bit `armhf` core): it works.** Launching from
 > Recalbox's game list does not work yet: open RetroArch's menu, load the core ("Load Core"), then the game.
-> Hyper + Arcade slows down a little on a Pi 3 (Frameskip "Auto" and Samplerate 32000 in the core options help).
+> Hyper + Arcade slows down a little on a Pi 3 (Frameskip "Auto" and Samplerate 32000 in the core options help);
+> since v0.1.13 it runs its 68000 at 140 % (CPU clock on Auto, below), which the user's Pi 3B holds.
 
 | Machine | `uname -m` | Folder |
 |---|---|---|
@@ -47,6 +48,13 @@ You can set the 16:9 core at four levels:
 - one game, from its *Edit game → Emulator / Core* menu;
 - a folder: a `.recalbox.conf` file in it, containing `global.emulator=libretro` and `global.core=fbneo_hsfaws`;
 - one game, by file: `roms/hsfa/<game>.zip.recalbox.conf`, with the same keys as `recalbox.conf`.
+
+## CPU clock
+
+**CPU clock** (core option, patch 0038, since v0.1.13): leave it on **Auto**, the default: Hyper + Arcade then runs
+its 68000 at 140 % (the clock written in its zip by the build), the other games at 100 %. The
+option was renamed (key `fbneo-hsfa-cpu-clock`): a value set with an older core is ignored. Any value you pick
+replaces the game's clock; a slow device can pick 100 % (140 % held on a Raspberry Pi 3B and on a Retroid).
 
 ## Updates and rollback
 

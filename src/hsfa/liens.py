@@ -72,8 +72,10 @@ def lien(cible, chemin):
     mode = _mode(); cible_abs = _absolue(cible, chemin)
     if not mode:
         try:
-            if os.name == "nt":                              # type du lien = type de la cible (dossier / fichier)
-                os.symlink(cible, chemin, target_is_directory=os.path.isdir(cible_abs))
+            if os.name == "nt":                              # type du lien = type de la cible (dossier / fichier) ;
+                # (27/11) cible relative ecrite avec « / » (regen_max : "../" + nom) : Windows ne sait pas suivre un lien
+                # symbolique dont la cible relative contient « / » (Errno 22 a l'ouverture, mode developpeur / admin)
+                os.symlink(cible.replace("/", "\\"), chemin, target_is_directory=os.path.isdir(cible_abs))
             else:
                 os.symlink(cible, chemin)
             return "symbolique"

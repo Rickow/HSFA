@@ -40,4 +40,12 @@
     <genre>Combat</genre>
     <players>1-2</players>
   </game>
+  <game>
+    <path>./sfa3hamhsfa.zip</path>
+    <name>Hyper Street Fighter Alpha + Arcade MAX (HSFA, essai)</name>
+    <desc>Hyper Street Fighter Alpha + Arcade avec les persos MAX de la version PSP (pilote sfa3hamhsfa), retraduit pour le CPS2.</desc>
+    <developer>Capcom</developer>
+    <genre>Combat</genre>
+    <players>1-2</players>
+  </game>
 </gameList>

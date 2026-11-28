@@ -47,7 +47,9 @@ only` ou `All tracks` (défaut pour Hyper).
 | Y / X / L | poing faible / moyen / fort |
 | B / A / R | pied faible / moyen / fort |
 
-- Laisser « CPU clock » à 100 %.
+- Laisser « CPU clock » sur Auto (défaut depuis le patch 0038 : 140 % pour Hyper + Arcade, 100 % pour les autres jeux) ;
+  un appareil faible peut choisir 100 %. L'option a été renommée en v0.1.13 (clé `fbneo-hsfa-cpu-clock`) : une valeur
+  réglée avec un ancien cœur est ignorée.
 - Les sauvegardes d'état, le retour arrière et l'anticipation fonctionnent.
 - OPTION et EXIT du menu restent un écran noir (comme au banc).
 

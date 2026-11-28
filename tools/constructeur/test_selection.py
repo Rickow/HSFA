@@ -8,7 +8,7 @@ without Tk and without building anything (hsfa_build.main is replaced by a recor
    the archive of every game asked for; the games whose archive comes along (Hyper + Arcade -> Upper and Hyper, Upper
    MAX -> Upper) and the steps run without their archive (Hyper -> son_upper, gfx_upper of Upper) are read from that
    plan; the per-game durations add up to the total; no temporary folder is left behind;
-2. --jeux: order and case normalised, hyperarcademax refused (core patch 0033), uppermax refused without the PSP ISO;
+2. --jeux: order and case normalised, hyperarcademax refused (not offered yet: the MAX variant comes later), uppermax refused without the PSP ISO;
 3. compatibility: without --jeux the build runs « --jeux sfa3,upper,hyper » (+ « ,uppermax --psp-iso » with the PSP
    ISO), as before; a PSP ISO given without Upper MAX chosen is not passed on;
 4. end of build: « Durée totale » line (log and hsfa-travail/journal.txt), failure included; « Done: N games » counts

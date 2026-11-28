@@ -12,7 +12,8 @@ HSFA stands on the work of many people. Thank you all.
 ## Emulators and libraries HSFA builds on
 
 - **FinalBurn Neo** team and the **libretro** project: the base of the HSFA cores (FinalBurn Neo licence, see
-  `NOTICE.md`), and **RetroArch**.
+  `NOTICE.md`), and **RetroArch** (its handling of core options, every option written into the `.opt` file, was read
+  to design the renamed "CPU clock" option of patch 0038).
 - **MAME** team: the bench (fork of MAME) and decades of CPS-2 documentation.
 - **PPSSPP** (PSP oracle and bench), **PCSX2** (PS2 reference), **Ghidra**, **Capstone** (disassembly), **NumPy**,
   **Pillow**.
@@ -53,6 +54,12 @@ HSFA stands on the work of many people. Thank you all.
   *Street Fighter Alpha 3 MAX* (US); its table of per-character round behaviour led us to align the MAX characters of
   Upper MAX on the PSP (addresses converted to the European release and checked on it). Ideas only: no code taken
   (GPL-3.0).
+- Followed and read as references (nothing taken): **BrendleFly**,
+  [Hyper-Street-Fighter-Zero-Gold](https://github.com/BrendleFly/Hyper-Street-Fighter-Zero-Gold) (C decompilation of
+  the Japanese *Hyper Street Fighter Zero*); **castelloray-lgtm**,
+  [sfa3max-decomp](https://github.com/castelloray-lgtm/sfa3max-decomp) (C decompilation of the PSP *SFA3 MAX*);
+  **danielhuebert**, [sf-alpha-anthology-re](https://github.com/danielhuebert/sf-alpha-anthology-re) (formats of the
+  Anthology).
 - For the study of a real CPS-2 target (`docs/rapports/recherche/`, notes M to R): **Jotego**'s CPS-2 FPGA core
   (jtcps, MiSTer) and **Darksoft**'s SD-loaded multi-game boards, cited as references; **Valley Bell**'s
   [qsound-hle](https://github.com/ValleyBell/qsound-hle) kept as the reference for the replay QSound; **WydD**'s
@@ -84,13 +91,15 @@ HSFA stands on the work of many people. Thank you all.
 ---
 
 *Résumé en français : jeux de Capcom (marques déposées ; projet non affilié, sans données de jeu) ; émulateurs et
-bibliothèques (FinalBurn Neo, libretro / RetroArch, MAME, PPSSPP, PCSX2, Ghidra, Capstone, stb_vorbis, QSound HLE,
+bibliothèques (FinalBurn Neo, libretro / RetroArch (lu pour la gestion des options : renommage de « CPU clock », patch
+0038), MAME, PPSSPP, PCSX2, Ghidra, Capstone, stb_vorbis, QSound HLE,
 z80 d'Ivan Kosarev, vasm, libvorbis / libogg de Xiph.Org, musl, FFmpeg jusqu'à la version 2 des Ogg ; pour le
 constructeur tout-en-un : libchdr, PyInstaller, zig) ;
 projets voisins qui ont aidé par leurs idées ou leurs recoupements, sans reprise de code (irnutsmurt : Street Alpha 3
 Dreamcast Recomp ; Zer0-NexuS : patcheur Upper NAOMI et SFZ2A-DASH-CPS2 ; wikis SuperCombo, StrategyWiki,
 Street Fighter Wiki, TCRF et VGMRips pour les recoupements ; tmcleroy : cps2recomp et sfa2-recomp, d'où vient l'idée de la
 vue 16:9 calée sur le décor ; omegakatana92 : Street Fighter Alpha Recomp ; theweathervane : sfa3max-decomp, d'où vient
-l'alignement du comportement de manche des MAX sur la PSP ; Jotego, Darksoft, Valley Bell, WydD (relevé du câblage de la carte B, connecteur CN7) et morphus56k (article sur l'extension des ROM) cités pour l'étude d'une vraie
+l'alignement du comportement de manche des MAX sur la PSP ; suivis et lus comme références, sans reprise : BrendleFly
+(décompilation d'Hyper SF Zero), castelloray-lgtm (sfa3max-decomp), danielhuebert (formats de l'Anthology) ; Jotego, Darksoft, Valley Bell, WydD (relevé du câblage de la carte B, connecteur CN7) et morphus56k (article sur l'extension des ROM) cités pour l'étude d'une vraie
 CPS-2) ; tests Windows avec Wine et GitHub Actions ; signalements : pokeshark ; livres et guides cités par page, rien de
 reproduit ; auteurs : Rickow, avec Claude (Anthropic) comme assistant de programmation.*

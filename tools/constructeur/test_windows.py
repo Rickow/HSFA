@@ -3,6 +3,10 @@
 tous les fichiers sont fabriques ici (dossiers temporaires, signal synthetique en entiers).
 
   test_windows.py [--parties P,P...] [--natifs BIN] [--exe EXE] [--non-admin] [--rapport FICHIER]
+  --natifs BIN : dossier COMPLET des outils natifs de CE systeme (defaut : $HSFA_NATIFS) : hsfa_oggenc + fluxtool (flux),
+            fluxtool + hsfa_rejeu_iso (rejeu) ; verifie au depart (« natifs/complet », la liste de ce qui manque) ; le
+            faire avec tools/constructeur/natifs.py --cible <cible> --sortie BIN --sources ... (ou l'artefact « natifs » de
+            la CI) ; un dossier natifs_zig d'avant le 15/11 n'a pas hsfa_rejeu_iso (outillage 2, 17/11)
   parties : liens maison fige greffe encodage git flux coeur rejeu (defaut) ; exe, interprete (avec --exe : l'executable PyInstaller) ;
             etape (seulement DANS l'executable : une etape lancee comme hsfa_build le fait)
   --non-admin : relance « liens » avec un jeton SANS droit d'administrateur ni privilege (comme un compte limite, ou un
@@ -33,7 +37,7 @@ Points couverts (src/hsfa/liens.py, ticket #2 et PIEGES_WINDOWS) :
   interprete l'exe comme « python » des etapes, reponses comparees au vrai python : PYTHONPATH, dossier courant, -I, -B,
             PYTHONDONTWRITEBYTECODE, codes de sortie, script a un argument stdin ouvert (attente d'Entree de la v0.1.10)
 """
-import argparse, hashlib, os, shutil, struct, subprocess, sys, tempfile
+import argparse, hashlib, os, shutil, struct, subprocess, sys, tempfile, threading
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 WIN = os.name == "nt"
@@ -169,6 +173,11 @@ def _liens(liens, T, exige_sans_droit):
     # cible relative (relative au dossier du lien, comme os.symlink)
     os.makedirs(os.path.join(T, "r")); p2 = liens.lien(os.path.join("..", "Source dossier é ø"), os.path.join(T, "r", "rel"))
     verifie("liens/dossier/cible_relative", os.path.isfile(os.path.join(T, "r", "rel", "a.txt")), p2)
+    # cible relative de FICHIER ecrite avec « / » (regen_max : "../" + nom) : Errno 22 sous Windows quand le lien
+    # symbolique est permis (mode developpeur, administrateur) avant le correctif du 27/11 dans liens.lien
+    os.makedirs(os.path.join(T, "f", "sous")); open(os.path.join(T, "f", "x.pac"), "wb").write(b"pac\n")
+    p3 = liens.lien("../x.pac", os.path.join(T, "f", "sous", "x.pac"))
+    verifie("liens/fichier/cible_relative_slash", open(os.path.join(T, "f", "sous", "x.pac"), "rb").read() == b"pac\n", p3)
     try:
         liens.lien(S, L); verifie("liens/dossier/existe_deja", False, "pas d'erreur")
     except FileExistsError:
@@ -177,6 +186,17 @@ def _liens(liens, T, exige_sans_droit):
     R = os.path.join(T, "R"); os.makedirs(os.path.join(R, "home", ".cache"))
     pb = liens.lien(R, os.path.join(R, "home", ".cache", "sfa3max"))
     verifie("liens/dossier/boucle_vers_parent", os.path.isdir(os.path.join(R, "home", ".cache", "sfa3max", "home")), pb)
+    # (28/11) PROVENANCE.txt : provenance.empreinte ne suit ni lien ni jonction (sans droit de lien symbolique, la boucle
+    # ci-dessus est une jonction, que os.walk suivait sans fin : fenetre sans « Terminé » apres l'etape empreintes)
+    sys.path.insert(0, os.path.join(depot(), "scripts", "construction"))
+    try:
+        import provenance as PV
+    finally:
+        sys.path.pop(0)
+    open(os.path.join(R, "a.bin"), "wb").write(b"a\n")
+    res = []
+    th = threading.Thread(target=lambda: res.append(PV.empreinte(R)), daemon=True); th.start(); th.join(60)
+    verifie("liens/dossier/provenance_boucle", bool(res) and "(1 files," in res[0], res[0] if res else "pas fini en 60 s (%s)" % pb)
     # mklink /J (si _winapi.CreateJunction manque)
     if WIN and p == "jonction":
         import _winapi
@@ -860,6 +880,20 @@ def lance_non_admin(argv):
 
 
 DEFAUT = "liens,maison,fige,greffe,encodage,git,flux,coeur,rejeu"
+NATIFS = {"flux": ("hsfa_oggenc", "fluxtool"), "rejeu": ("fluxtool", "hsfa_rejeu_iso")}   # partie -> natifs exiges
+
+
+def natifs_complets(natifs, parties):
+    """--natifs : tout ce qu'exigent les parties demandees est-il dans le dossier ? (sinon l'echec arrivait loin du depart :
+    « rejeu » compilait ou cherchait hsfa_rejeu_iso a cote de fluxtool)"""
+    X = ".exe" if WIN else ""
+    besoin = sorted({n for p in parties for n in NATIFS.get(p, ())})
+    if not besoin or not natifs:
+        return
+    manque = [n + X for n in besoin if not os.path.isfile(os.path.join(natifs, n + X))]
+    verifie("natifs/complet", not manque, ("%s : manque %s ; dossier complet : tools/constructeur/natifs.py --cible <cible> "
+                                            "--sortie DIR --sources ... (ou l'artefact « natifs » de la CI)" % (natifs, ", ".join(manque)))
+            if manque else "%s : %s" % (natifs, ", ".join(n + X for n in besoin)))
 
 
 def main():
@@ -868,7 +902,7 @@ def main():
         except (AttributeError, ValueError): pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--parties", default=DEFAUT)
-    ap.add_argument("--natifs")
+    ap.add_argument("--natifs", default=os.environ.get("HSFA_NATIFS"))
     ap.add_argument("--exe")
     ap.add_argument("--non-admin", action="store_true")
     ap.add_argument("--exige-sans-droit", action="store_true")
@@ -886,6 +920,7 @@ def main():
         print("code de sortie de l'enfant (jeton sans droit) : %d" % code)
         return code
     P = a.parties.split(",")
+    natifs_complets(a.natifs, P)
     if "liens" in P: liens_(a.exige_sans_droit)
     if "maison" in P: maison()
     if "fige" in P: fige()

@@ -27,7 +27,9 @@ Chargées dans cet ordre, avant le script de scénario :
    `f312.bin`) ; avec `HSFA_PLANS` (fork), écrit seulement les bases des plans.
 3. **`banc_sprites.lua`** : détourne la liste d'objets, éclate chaque objet en tuiles 16×16 et convertit chaque code
    par la table de son **emplacement** (bits 13-15 de Y) : 0 banque commune, 1 décor, 2/3 persos de J1/J2, 4 fichier
-   graphique de la scène, 6/7 joueurs 3/4. Écrit la liste convertie dans les deux banques d'objets.
+   graphique de la scène, 5 banque HSFA (patch 0036 du cœur : `BANC_COMMUN_HSFA`, sinon `banques_hx/emplacement5.txt` de la
+   construction ; Lua du banc de `work/emplacement5`, voir [emplacement 5](../methodes/emplacement-5.fr.md)), 6/7 joueurs 3/4.
+   Écrit la liste convertie dans les deux banques d'objets.
    `BANC_LAT4` (§146) diffère le changement de fichier de l'emplacement 4 tant que ses objets sont affichés.
 
 ⚠ Une prise Lua posée avant `banc_sprites.lua` voit la liste convertie : lire `BANC_OMBRE` (§106). `banc_mem.lua` doit

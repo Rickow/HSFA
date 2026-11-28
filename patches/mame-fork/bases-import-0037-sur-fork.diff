@@ -1,0 +1,102 @@
+--- a/src/mame/capcom/cps1.h	2026-10-04 14:40:37.054351152 +0200
++++ b/src/mame/capcom/cps1.h	2026-11-22 13:35:59.725652427 +0100
+@@ -281,6 +281,15 @@
+ 	// HSFA : base de chaque plan dans la ROM graphique (unites de 64 Ko ; 0 = mappage CPS d'origine)
+ 	uint16_t m_hsfa_plane_base[3]{};
+ 	int hsfa_plane_code(int plane, int code);
++	// HSFA (coeur, patch 0037) bases d'un decor importe : HSFA_BASES_IMPORT (meme texte que l'entree bases_import)
++	uint32_t m_hsfa_imp_drap = 0, m_hsfa_imp_fam = 0;
++	uint8_t m_hsfa_imp_masque = 0;
++	uint16_t m_hsfa_imp_upper[3]{};
++	uint16_t m_hsfa_imp_bases[4][3]{};
++	int m_hsfa_imp_n = 0, m_hsfa_imp_etat = 0;
++	uint16_t hsfa_plane_eff(int plane);
++	int hsfa_imp_lit_etat();
++	void hsfa_imp_verifie();
+ 
+ 	/* video/cps1.cpp */
+ 	inline uint16_t *cps1_base( int offset, int boundary );
+--- a/src/mame/capcom/cps1_v.cpp	2026-10-04 14:40:37.054896661 +0200
++++ b/src/mame/capcom/cps1_v.cpp	2026-11-22 13:35:59.726161865 +0100
+@@ -2497,7 +2497,34 @@
+ int cps_state::hsfa_plane_code(int plane, int code)
+ {
+ 	static const int elem[3] = { 64, 128, 512 };
+-	return int((uint32_t(m_hsfa_plane_base[plane]) << 16) / elem[plane]) + code;
++	return int((uint32_t(hsfa_plane_eff(plane)) << 16) / elem[plane]) + code;
++}
++
++// HSFA (patch 0037 du coeur) : base EFFECTIVE d'un plan. Decor importe (octet m_hsfa_imp_drap de la RAM avec un bit de
++// m_hsfa_imp_masque) et registre egal a la base "decor d'Upper" du plan -> base de la famille RAM[m_hsfa_imp_fam].
++uint16_t cps_state::hsfa_plane_eff(int plane)
++{
++	uint16_t b = m_hsfa_plane_base[plane];
++	if (m_hsfa_imp_etat && b == m_hsfa_imp_upper[plane]) b = m_hsfa_imp_bases[m_hsfa_imp_etat - 1][plane];
++	return b;
++}
++
++int cps_state::hsfa_imp_lit_etat()
++{
++	if (!m_hsfa_imp_n) return 0;
++	address_space &sp = m_maincpu->space(AS_PROGRAM);
++	if (!(sp.read_byte(m_hsfa_imp_drap) & m_hsfa_imp_masque)) return 0;
++	int f = sp.read_byte(m_hsfa_imp_fam);
++	return (f < m_hsfa_imp_n) ? 1 + f : 0;
++}
++
++// a chaque image (avant le dessin) et a chaque ecriture d'un registre : un changement d'etat redessine les trois plans
++void cps_state::hsfa_imp_verifie()
++{
++	int e = hsfa_imp_lit_etat();
++	if (e == m_hsfa_imp_etat) return;
++	m_hsfa_imp_etat = e;
++	for (int k = 0; k < 3; k++) m_bg_tilemap[k]->mark_all_dirty();
+ }
+ 
+ TILE_GET_INFO_MEMBER(cps_state::get_tile0_info)
+@@ -3068,6 +3095,7 @@
+ 
+ uint32_t cps_state::screen_update_cps1(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect)
+ {
++	if (m_hsfa_imp_n) hsfa_imp_verifie();          // HSFA (patch 0037)
+ 	int videocontrol = m_cps_a_regs[CPS1_VIDEOCONTROL];
+ 
+ 	flip_screen_set(videocontrol & 0x8000);
+--- a/src/mame/capcom/cps2.cpp	2026-10-04 20:20:04.070314547 +0200
++++ b/src/mame/capcom/cps2.cpp	2026-11-22 13:35:59.728788568 +0100
+@@ -1408,9 +1408,10 @@
+ 	map(0x804200, 0x804205).lrw16(
+ 			NAME([this](offs_t offset) { return m_hsfa_plane_base[offset]; }),
+ 			NAME([this](offs_t offset, uint16_t data, uint16_t mem_mask) {
+-				uint16_t old = m_hsfa_plane_base[offset];
++				uint16_t old = hsfa_plane_eff(offset);
+ 				COMBINE_DATA(&m_hsfa_plane_base[offset]);
+-				if (old != m_hsfa_plane_base[offset]) m_bg_tilemap[offset]->mark_all_dirty();
++				if (m_hsfa_imp_n) hsfa_imp_verifie();          // HSFA (patch 0037)
++				if (old != hsfa_plane_eff(offset)) m_bg_tilemap[offset]->mark_all_dirty();
+ 			}));
+ }
+ 
+@@ -11010,6 +11011,22 @@
+ 	init_cps2();
+ 	m_hsfa = true;
+ 	save_item(NAME(m_hsfa_plane_base));
++	if (const char *bi = getenv("HSFA_BASES_IMPORT"))   // HSFA (patch 0037) : "drapeau,masque,famille;u1,u2,u3;s1,s2,s3[;...]"
++	{
++		char *e = (char *)bi;
++		m_hsfa_imp_drap = strtoul(e, &e, 16); if (*e == ',') e++;
++		m_hsfa_imp_masque = uint8_t(strtoul(e, &e, 16)); if (*e == ',') e++;
++		m_hsfa_imp_fam = strtoul(e, &e, 16); if (*e == ';') e++;
++		for (int i = 0; i < 3; i++) { m_hsfa_imp_upper[i] = uint16_t(strtoul(e, &e, 16)); if (*e == ',') e++; }
++		m_hsfa_imp_n = 0;
++		while (*e == ';' && m_hsfa_imp_n < 4)
++		{
++			e++;
++			for (int i = 0; i < 3; i++) { m_hsfa_imp_bases[m_hsfa_imp_n][i] = uint16_t(strtoul(e, &e, 16)); if (*e == ',') e++; }
++			m_hsfa_imp_n++;
++		}
++		if (!m_hsfa_imp_masque) m_hsfa_imp_n = 0;
++	}
+ 	if (const char *g = getenv("HSFA_GFX"))   // 'fichier[@decalage hexa],...' (defaut $2000000)
+ 	{
+ 		std::string all(g);

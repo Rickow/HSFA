@@ -29,12 +29,35 @@
 # d'Upper), sans aucun cycle de plus (NOP a la place de MOVEQ ; MOVE.B D2,D1 + NOP a la place de MOVE.B #2,D1).
 # PORT_COULEUR=0 (defaut) : rien n'est change (temoin a l'octet).
 # (16/11, v1b) A la selection, le PETIT SPRITE du perso suit aussi le bouton (S5, comme Upper) : work/portraits_v1b/ETAT.md.
+# (17/11, V2) PORT_COULEUR=2 = V1 + V2 : portraits des versions ZERO / ZERO 2 / ALPHA a une palette CREEE depuis la
+# palette de sprite du bouton (portraits_v2.py : regle + exceptions ; portraits_v2_image.py : donnees calculees depuis
+# les modules de l'ISO, talons et sites) au VS d'Hyper (talon_vs2 a la place de talon_vs), a la carte / face-a-face
+# (talon port_carte de PORT_VERSION) et a la victoire (talon port_vict ; PORT_COULEUR_VICT=0 : sans). (21/11) Grand
+# portrait de l'introduction de l'Arcade (palettes du fichier anim, $C0BC(A5) + $129 x $100) : PORT_COULEUR_INTRO=1 ;
+# grand portrait de la selection des l'appui : PORT_COULEUR_SELECTION=1 (suiveur pose_sel + validation pose_valid, 22/11) ; bandeau de Ryu qui suit le gi :
+# PORT_COULEUR_BANDEAU_GI=1. Voir work/portraits_v2/ETAT.md.
 # Usage autonome (prototype sur une construction figee) : port_couleur.py CARTE_IMAGE DOSSIER_ROMS [TALON_HEXA]
+#   (V2 : EXTRACT_MODULES = dossier des modules ro5 / ro9 _usa_prog68k.bin)
 #   (ROM programme CPS-2 decoupees en 8 x 512 Ko, mots echanges : sz3ud.03c, sz3ud.04c, sz3.05c ... sz3.10b)
 import os, struct, sys
 
-PORT_COULEUR = os.environ.get("PORT_COULEUR", "0") == "1"
+PORT_COULEUR = os.environ.get("PORT_COULEUR", "0") in ("1", "2")      # 1 = V1 ; 2 = V1 + V2 (versions, voir plus bas)
+V2 = os.environ.get("PORT_COULEUR", "0") == "2"
+V2_VICT = os.environ.get("PORT_COULEUR_VICT", "1") == "1"                 # (V2) victoire aussi (59 Ko) ; 0 : carte / VS seuls
 SEL_VERSION = os.environ.get("PORT_COULEUR_SEL_VERSION", "0") == "1"
+# (21/11) sous-interrupteurs de PORT_COULEUR=2 : INTRO = grand portrait de l'introduction de l'Arcade
+# (portraits_v2_intro.py, palettes en T2) ; SELECTION = grand portrait de la selection des l'appui (portraits_v2_image.py ;
+# limite : sans changement de $129 a l'appui, ex. MP au 1er choix, pas de rechargement donc pas de V2, voir ETAT)
+# ; BANDEAU_GI (lu par portraits_v2.lit_exceptions, colonne « si ») = le bandeau de Ryu suit le gi (decision de l'utilisateur,
+# 21/11 soir ; 0 = bandeau rouge du 17/11). Defaut 0 pour les trois : une recette existante garde son sens
+# (vars_ro9a46_portraits = ro9a46p_fige a l'octet) ; vars_ro9a47_portraits les pose explicitement. 1 sans PORT_COULEUR=2 :
+# refuse (rien ne serait fait).
+SOUS = ("PORT_COULEUR_INTRO", "PORT_COULEUR_SELECTION", "PORT_COULEUR_BANDEAU_GI")
+for _v in SOUS:
+    assert os.environ.get(_v, "0") in ("0", "1"), "%s = %s : 0 ou 1" % (_v, os.environ.get(_v))
+    assert V2 or os.environ.get(_v, "0") == "0", "%s=1 exige PORT_COULEUR=2" % _v
+V2_INTRO = V2 and os.environ.get("PORT_COULEUR_INTRO", "0") == "1"
+V2_SELECTION = V2 and os.environ.get("PORT_COULEUR_SELECTION", "0") == "1"   # grand portrait de la selection (21/11)
 TALON_DEFAUT = 0x37FF80        # re/allocations.tsv : $37FF80-$37FFA7 (haut de la plage libre $35E400-$37FFFF, sous la reserve
                                # des decors $380000 ; le code traduit croit par le bas) ; talon_sel $37FF80, talon_vs $37FF94
 
@@ -72,8 +95,12 @@ def lit_carte(chemin):
         if v not in d or a < d[v]: d[v] = a
     return d
 
-def applique(img, va_img, talon=TALON_DEFAUT, journal=print):
-    """img : bytearray 68K big-endian (adresse 0 = 0). Retourne la liste des retouches (adresse, avant, apres)."""
+def applique(img, va_img, talon=TALON_DEFAUT, journal=print, modules=None, intro=None, ext=None):
+    """img : bytearray 68K big-endian (adresse 0 = 0). Retourne la liste des retouches (adresse, avant, apres).
+    modules : dossier des modules de l'ISO (ro5 / ro9 _usa_prog68k.bin), exige par PORT_COULEUR=2 (V2).
+    intro (PORT_COULEUR_INTRO=1) : {'aperso': fichier anim par index, 'ava': adresse PS2 par fichier, 'fichier': lecteur
+    d'un fichier anim decompresse} (assets_natifs de la construction ; index = table d'Upper portraits_v2.T_INDEX_U) ;
+    ext : dict rempli {base 68K : octets} des blocs externes a servir (T2)."""
     if not PORT_COULEUR: return []
     a = {}
     for n, (va, att) in SITES.items():
@@ -91,14 +118,48 @@ def applique(img, va_img, talon=TALON_DEFAUT, journal=print):
         avant = bytes(img[k:k + 2 * len(mots)])
         for i, w in enumerate(mots): struct.pack_into('>H', img, k + 2 * i, w)
         R.append((k, avant.hex(), bytes(img[k:k + 2 * len(mots)]).hex()))
+    if V2:
+        import portraits_v2_image as P2
+        z = P2.pose_v2(img, va_img, talon, modules, V2_VICT, journal)   # zone V2 sous les talons de V1, talon_vs2 compris
+        t_vs = z['talon_vs2']; R += z['retouches']
+        if V2_INTRO:
+            assert intro is not None and ext is not None, 'PORT_COULEUR_INTRO=1 : fichiers anim de la construction absents'
+            import portraits_v2 as PV, portraits_v2_intro as PI
+            u, h = PV.lit_modules(modules)
+            pal = {}
+            for v in PV.IDS:
+                b = h[PV.T_BASE_H - PV.B + v]
+                if b in pal: continue
+                n = intro['aperso'][u[PV.T_INDEX_U - PV.B + b]]   # index du chargeur par joueur (mame_test.py, stub_pj)
+                assert n, 'intro : perso de base %x sans fichier anim' % b
+                d = intro['fichier'](n)
+                pal[b] = [list(struct.unpack_from('<128H', d, 4 + c * 0x100)) for c in range(6)]
+            # cout de CONV_A0 : TOUS les fichiers que le chargeur par joueur peut poser ($0A -> $15, X-isme $12 / $14...)
+            fich = sorted({intro['ava'][n] for n in intro['aperso'] if n})
+            res = PV.cree(u, h, ('intro',), intro=pal)['intro']
+            # 6 couleurs par id (le talon n'a pas de test de bornes : $129 masque par Hyper reste < nombre de couleurs,
+            # mais le miroir +1 d'un defi peut le depasser) : couleurs au-dela de la version = palette ZERO 3 du fichier
+            # pour cette couleur (= comportement d'origine pour une version)
+            for v in res:
+                b = h[PV.T_BASE_H - PV.B + v]
+                res[v] = res[v] + [pal[b][c] for c in range(len(res[v]), 6)]
+            ri, bloc, org = PI.pose_intro(img, z['base'], max(va_img.values()), res, fich, journal)
+            R += ri; ext[PI.ZONE[0]] = bloc; z['base'] = org
     if SEL_VERSION: pose(t_sel, ts)
-    pose(t_vs, tv)
+    if not V2: pose(t_vs, tv)
     pose(a['S1_chargeur'], [0x1202, 0x4E71])                                     # MOVE.B D2,D1 ; NOP
     pose(a['S2_sel_moveq'], [0x4E71])                                            # NOP
     if SEL_VERSION: pose(a['S3_sel_55'], [0x4EB9, t_sel >> 16, t_sel & 0xFFFF])  # JSR talon_sel
-    pose(a['S4_vs'], [0x4EB9, t_vs >> 16, t_vs & 0xFFFF, 0x4E71])                # JSR talon_vs ; NOP
+    pose(a['S4_vs'], [0x4EB9, t_vs >> 16, t_vs & 0xFFFF, 0x4E71])                # JSR talon_vs (V2 : talon_vs2) ; NOP
     pose(a['S5_sel_sprite'], [0x4882])                                           # EXT.W D2
-    for k, av, ap in R: journal('PORT_COULEUR : $%06x %s -> %s' % (k, av, ap))
+    if V2_SELECTION:                                                             # apres S2 (site : MOVE.B $C(A6),D3 ; NOP ; JSR)
+        rs, o_sel = P2.pose_sel(img, va_img, z['base'], max(va_img.values()), z, journal)
+        R += rs
+        # (22/11) et a la validation du perso (bouton qui garde $129 : pas de rechargement du suiveur) : pose_valid
+        rv, _ = P2.pose_valid(img, va_img, o_sel, max(va_img.values()), z, journal)
+        R += rv
+    for k, av, ap in R:
+        if len(av) <= 64: journal('PORT_COULEUR : $%06x %s -> %s' % (k, av, ap))
     return R
 
 ROMS = ['sz3ud.03c', 'sz3ud.04c', 'sz3.05c', 'sz3.06c', 'sz3.07c', 'sz3.08c', 'sz3.09c', 'sz3.10b']
@@ -111,7 +172,7 @@ if __name__ == '__main__':
     talon = int(sys.argv[3], 16) if len(sys.argv) > 3 else TALON_DEFAUT
     img = bytearray()
     for r in ROMS: img += _swap(open(os.path.join(dossier, r), 'rb').read())
-    R = applique(img, lit_carte(carte), talon)
+    R = applique(img, lit_carte(carte), talon, modules=os.environ.get('EXTRACT_MODULES'))
     if not R: print('PORT_COULEUR=0 : rien'); sys.exit(0)
     touches = sorted({k // 0x80000 for k, av, ap in R} | {(k + len(ap) // 2 - 1) // 0x80000 for k, av, ap in R})
     for i in touches:

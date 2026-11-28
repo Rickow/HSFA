@@ -27,7 +27,7 @@ parametres n'ont pas change depuis la derniere execution reussie (etat.json) et 
 Dependances : Python 3.8+ ; numpy pour les etapes graphiques (gfx_*), cherche dans --python-numpy, sinon
 l'interpreteur courant, sinon <HSFA>/venv/bin/python. Rien d'autre (ni MAME, ni vasm, ni unidasm).
 """
-import argparse, hashlib, importlib, json, os, shutil, struct, subprocess, sys, time, zipfile
+import argparse, hashlib, importlib, importlib.util, json, os, shutil, struct, subprocess, sys, time, zipfile
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 
@@ -61,17 +61,35 @@ OUTILS_DEFAUT = {
 # (hyperarcade) etat fige de la greffe Arcade dans tools/greffe-arcade/construction : code <HA_ETAT>/, releves
 # releves_<HA_ETAT>/, recette <HA_ETAT>/greffe/<HA_RECETTE> (interrupteurs de greffe_ha.py). Une livraison qui ne change
 # que la recette (meme code, memes releves) ne change que HA_RECETTE ; HA_NOM (dossier de la construction, lu par
-# paquet_fbneo.py et ecrit dans hsfa_info.txt) en derive : vars_ro9a45.txt -> ro9a45_fige (= copie figee de l'atelier)
+# paquet_fbneo.py et ecrit dans hsfa_info.txt) en derive : vars_ro9a51.txt -> ro9a51_fige (copie figee de l'atelier :
+# ro9a51_candidat_fige, construite sans CPU_68K : seul greffe.json change avec la cle, 28/11)
 HA_ETAT = "ro9a41"
-HA_RECETTE = "vars_ro9a45.txt"     # (16/11 soir) ro9a45 = ro9a44 + DONNEES_BRUTES=1 : code et releves de ro9a41, recette ro9a45
+HA_RECETTE = "vars_ro9a51.txt"     # (28/11) ro9a51 = vars_ro9a50_decors64.txt (decor $64 de Bison SFA2 : plans, objets, rayons,
+                                   # RESULT, VICT_MARQUE, D4 ; lots faits depuis l'ISO, etape decors) rendue explicite + CPU_68K=140
+                                   # (68000 a 140 % par defaut, patch 0038 du coeur) ; avant : vars_ro9a50.txt (23/11, RESULT
+                                   # du VERSUS comme sur PS2), vars_ro9a49.txt (22/11), vars_ro9a45.txt (16/11)
 HA_NOM = os.environ.get("HA_NOM") or HA_RECETTE[len("vars_"):-len(".txt")] + "_fige"
-# (L2) greffe AVEC les persos MAX (hyperarcademax) : base = recette ro9a41 + MAX_ZONES=1, puis recette avec MAX ; elle
-# garde la recette ro9a41 (vars_ro9a41_max.txt = vars_ro9a41.txt + interrupteurs MAX) tant que L3 ne livre pas la sienne
-HA_RECETTE_MAX_BASE = "vars_ro9a41.txt"
-HA_RECETTE_MAX = "vars_ro9a41_max.txt"
+# (L2) greffe AVEC les persos MAX (hyperarcademax) : base = recette + MAX_ZONES=1, puis recette avec MAX ; (L3, 21/11)
+# base ro9a45 (vars_ro9a45_max.txt = vars_ro9a45.txt + interrupteurs MAX : zone jointe, lot G, prises des 4 MAX, listes a 48) ;
+# (28/11) vars_ro9a45_max_140.txt = vars_ro9a45_max.txt + CPU_68K=140 (cle cpu_68k du zip : greffe.json de la greffe AVEC
+# les MAX, celui que lit paquet_fbneo.py ro9a_max ; la base n'est pas empaquetee et reste vars_ro9a45.txt)
+HA_RECETTE_MAX_BASE = "vars_ro9a45.txt"
+HA_RECETTE_MAX = "vars_ro9a45_max_140.txt"
+
+def decors_demandes(vars_):
+    """(decors) la recette de la greffe pose-t-elle DECORS_LOTS=1 (lots des decors SFA1 / SFA2 importes) ? derniere
+    occurrence de la cle (une recette repete des cles : la derniere gagne, comme dans greffe_ha.py)"""
+    v = "0"
+    for kv in vars_.split():
+        k, _, x = kv.partition("=")
+        if k == "DECORS_LOTS": v = x
+    return v == "1"
+
 # (uppermax) etat d'Upper MAX construit : max60 = max59 + MAX_ZONES_PSP=1 (points d'effets / brulures et flammes des MAX
 # aux positions de la PSP, impacts_max) ; MAX_ZONES_PSP=0 dans l'environnement redonne max59 a l'octet
-UM_ETAT = "max61"
+# max61 = scene du combat secret de Yun (max/) ; max62 = intros speciales des MAX lues sur la PSP (integre_max :
+# MAX_INTROS_PSP, defaut 1 ; 0 = max61 a l'octet, temoin rejoue hors de hsfa_build qui filtre l'environnement)
+UM_ETAT = "max62"
 UM_ZONES_PSP = "1"
 TRAVAIL = "hsfa-travail"          # sous-dossier des fichiers de travail ; les archives des jeux sont a la racine de --sortie
 PYTHON_NUMPY_DEFAUT = os.environ.get("HSFA_PYTHON_NUMPY", _d("venv", "bin", "python"))
@@ -90,6 +108,11 @@ REF_XDATA = {   # X_DATA.BIN complet : variantes connues
     "97a0b8de2b7437898602415077bac31f": "USA d'origine (SLUS-21317)",
     "53821dc5ccee55d7068609f4736c90b8": "variante « All Unlocked » (b_usa e203 et gfx ro6 e527 modifies : sans effet ici)",
 }
+# Anthology japonaise (Street Fighter Zero Fighter's Generation, SLPM-66409 v1.02 ; etude work/anthology_jp/RAPPORT.md
+# du 12/11) : reconnue pour un message clair, pas encore prise en charge (modules ro*_jpn : textes d'arcade japonais,
+# constantes de region, adresses decalees)
+REF_ISO_JP = {"SLPM_664.09": (572352, "f4de77534cd2ab19c05fa65fc91655ec"),
+              "X_DATA.BIN": (200310784, "0a9ddb9d3828ae940b5bf0206b1ed31f")}
 # Groupes de jeu de X_DATA (AFS) : entrees [debut, fin) delimitees par les modules MWo3, md5 de leur concatenation
 REF_GROUPES = {
     "b":   (203, 206, "e535bb5cb3bc86032052596d8da07db5"), "ro1": (206, 224, "b93119d8cf293ecf72310a5b5e73e765"),
@@ -106,6 +129,7 @@ REF_MODULES = {   # modules MIPS decompresses (anthology_extract/decompressed)
     "ro3": "e4826fe46eae0631e2e42cdcefd95459",
     "ro5": "17e475920b467d9d0131eba67619de17",
     "ro9": "b4662de92db7ba9a3db2036084f974a0",
+    "ro2": "6e80544cb1f5f7c342ee9f6260fc92b2",   # (decors) SFA2 : lu par le convertisseur des decors (etape decors)
 }
 REF_ARCADE_GFX = {   # ROM graphique CPS2 de SFA3 (commune a tous les jeux sfa3*), fournie par l'utilisateur
     "sz3.13m": "47cd1261e9affa4340752f333cd9d1bd", "sz3.14m": "5a50dd038a8c6d442be3d969eedce032",
@@ -179,6 +203,7 @@ REF_SON_MAX = {   # ROM son MAX regeneree (son/chaine_son.py) : empreintes du lo
 ECHELLE_REF = 720 / 923
 DUREES_MEDIANES = {
     "iso": 1, "afs": 1, "module_ro3": 1, "module_ro5": 1, "module_ro9": 1, "arcade": 9, "flux": 1, "max": 0,
+    "module_ro2": 1, "decors": 10,       # (decors, 24/11) only when the graft recipe asks for the lots (DECORS_LOTS=1): measured ~7 s
     "empreintes": 3,
     "son_sfa3": 1, "prog_sfa3": 43, "gfx_sfa3": 102, "paquet_sfa3": 4,
     "son_upper": 1, "sons_ps2_upper": 2, "prog_upper": 50, "gfx_upper": 88, "paquet_upper": 13,
@@ -309,6 +334,36 @@ def dossier_travail(sortie):
 
 class Echec(Exception):
     pass
+
+
+class NonPrisEnCharge(Echec):
+    """disque reconnu mais pas encore pris en charge : message francais / anglais, repris dans MESSAGE_FIN"""
+    pass
+
+
+MESSAGE_FIN = None   # message d'un NonPrisEnCharge de la derniere main() (boite de fin du constructeur)
+
+
+def disque_japonais(quoi, detail, attendu):
+    """message (francais puis anglais) d'un disque japonais reconnu, pas encore pris en charge"""
+    return ("Disque japonais reconnu : %s (%s). Il n'est pas encore pris en charge : il faut %s.\n"
+            "Japanese disc recognised: %s (%s). It is not supported yet: %s is needed."
+            % (quoi, detail, attendu[0], quoi, detail, attendu[1]))
+
+
+ATTENDU_ANTHOLOGY = ("l'ISO USA d'origine de Street Fighter Alpha Anthology (SLUS-21317)",
+                     "the original USA ISO of Street Fighter Alpha Anthology (SLUS-21317)")
+
+
+def anthology_japonaise(elf_md5=None, xdata_md5=None):
+    """Echec NonPrisEnCharge pour l'Anthology japonaise (ELF SLPM_664.09 ou X_DATA.BIN japonais)"""
+    t, m = REF_ISO_JP["SLPM_664.09"]
+    if elf_md5 is not None:
+        detail = "SLPM_664.09, md5 %s" % elf_md5 + (", v1.02" if elf_md5 == m else ", autre version / other version")
+    else:
+        detail = "X_DATA.BIN, md5 %s" % xdata_md5
+    raise NonPrisEnCharge(disque_japonais("Street Fighter Zero Fighter's Generation (SLPM-66409)", detail,
+                                          ATTENDU_ANTHOLOGY))
 
 # --------------------------------------------------------------------------------------------------------------------
 # ISO 9660 (lecture seule, sans dependance) : un DVD PS2 porte un systeme ISO 9660 classique (secteurs de 2 048 o)
@@ -541,11 +596,15 @@ class Construction:
             self.log("dossier extrait : %s" % src)
             p = os.path.join(src, "X_DATA.BIN")
             if not os.path.exists(p): raise Echec("%s : pas de X_DATA.BIN" % src)
+            elf = os.path.join(src, "SLPM_664.09")
+            if os.path.isfile(elf): anthology_japonaise(elf_md5=md5_fichier(elf))
             shutil.copyfile(p, self.xdata + ".tmp"); os.replace(self.xdata + ".tmp", self.xdata)
             mx = md5_fichier(self.xdata)
+            if mx == REF_ISO_JP["X_DATA.BIN"][1]: anthology_japonaise(xdata_md5=mx)
         elif os.path.isfile(src):
             self.log("ISO : %s (%.2f Go)" % (src, os.path.getsize(src) / 1e9))
             fs = iso_fichiers(src)
+            if "SLPM_664.09" in fs: anthology_japonaise(elf_md5=iso_copie(src, *fs["SLPM_664.09"]))
             manque = [n for n in REF_ISO if n not in fs]
             if manque:
                 raise Echec("l'ISO ne contient pas %s : ce n'est pas Street Fighter Alpha Anthology (USA, SLUS-21317)"
@@ -612,6 +671,7 @@ class Construction:
         if "upper" in self.jeux or "hyper" in self.jeux: mods.add("ro3")   # MAX_DEMO Upper relit ro3 ; banques communes
         if "hyper" in self.jeux: mods.add("ro5")      # gfx_upper (Upper's extended ROM, start of Hyper's), Hyper alone too
         if not self.a.sans_flux: mods.add("ro9")                            # table du lecteur de flux (= ro3 = ro5)
+        if self.decors(): mods.add("ro2")         # (decors) convertisseur des decors SFA2 (tables qui se chevauchent)
         return sorted(mods)
 
     def jeux_gfx(self):
@@ -1019,6 +1079,51 @@ class Construction:
                         "greffe/traces, greffe/donnees, eu ; voir tools/greffe-arcade/construction/LISEZMOI.md)")
         return os.path.abspath(r)
 
+    def decors(self):
+        """(decors) la greffe Hyper + Arcade de cette construction demande les lots des decors importes (DECORS_LOTS=1 dans
+        sa recette, HA_RECETTE ou HA_VARS) : etape « decors » au plan, sinon rien (plan et sorties d'avant, a l'octet).
+        La variante MAX (hyperarcademax) n'a pas de decors importes dans cette version : e_greffe_max s'arrete si sa
+        recette en demande (HA_VARS remplace aussi sa base)"""
+        return "hyperarcade" in self.jeux and decors_demandes(self.vars_greffe())
+
+    def decors_lots(self):
+        """(decors) dossier des lots produits par l'etape decors (DECORS_DONNEES de la greffe)"""
+        return os.path.join(self.W, "decors", "lots")
+
+    def decors_plan(self):
+        """(decors) {jeu: (base 68K, premier $100, premier code OBJ)} des lots : decors_lots.LOTS de la greffe (code fige
+        HA_ETAT), seule source de ces valeurs"""
+        spec = importlib.util.spec_from_file_location("decors_lots", os.path.join(self.O["greffe"], HA_ETAT, "greffe", "decors", "decors_lots.py"))
+        DL = importlib.util.module_from_spec(spec); spec.loader.exec_module(DL)
+        return {jeu: (base, p100, code0) for jeu, _fam, base, _budget, p100, code0 in DL.LOTS}
+
+    def e_decors(self):
+        """(decors, P1 de la relecture E3) lots HSFADC01 des decors SFA1 / SFA2 importes, faits depuis l'ISO : extraction
+        (tools/decors/sfa1-iso/extrait_sfa1.py, sfa2-iso/extrait_sfa2.py, depuis X_DATA), conversion
+        (tools/decors/integration/convertit_decors.py --greffe, tables de numeros versees a cote), controle du format lu par le
+        moteur d'Upper (verifie_lot_upper.py). Sortie : travail/decors/lots = les 6 fichiers que lit la greffe
+        (<jeu>_lot.bin, <jeu>_obj.bin, <jeu>_plans.bin), passes par DECORS_DONNEES (cle HA_DECORS de greffe_ha.py)"""
+        T = os.path.join(DEPOT, "tools", "decors"); I = os.path.join(T, "integration")
+        R = os.path.join(self.W, "decors"); L = self.decors_lots(); py = self.python_numpy()
+        lots = self.decors_plan()
+        if os.path.isdir(R): shutil.rmtree(R)
+        os.makedirs(L)
+        for jeu in ("sfa1", "sfa2"):
+            X = os.path.join(T, jeu + "-iso"); E = os.path.join(R, "extraction", jeu)
+            self.lance("decors", dict(cwd=R, sys_path=[X, self.O["mwo3"], self.O["untranspile"]], module="extrait_" + jeu,
+                                      argv=["extrait_%s.py" % jeu, "--xdata", self.xdata, "--sortie", E]), self.env(), python=py)
+            base, p100, code0 = lots[jeu]
+            argv = ["convertit_decors.py", jeu, E, L, "--greffe", "--base", "0x%X" % base, "--obj-code", "0x%X" % code0]
+            if jeu == "sfa2": argv += ["--ro2", os.path.join(self.dec, "ro2_usa_prog68k.bin")]
+            self.lance("decors", dict(cwd=R, sys_path=[I], module="convertit_decors", argv=argv), self.env(), python=py)
+            shutil.copyfile(os.path.join(E, jeu + "_plans.bin"), os.path.join(L, jeu + "_plans.bin"))
+            self.lance("decors", dict(cwd=R, sys_path=[I], module="verifie_lot_upper",
+                                      argv=["verifie_lot_upper.py", jeu, os.path.join(L, jeu + "_lot.bin"), "%X" % base, "%X" % p100]),
+                       self.env(), python=py)
+        out = [os.path.join(L, "%s_%s.bin" % (j, q)) for j in ("sfa1", "sfa2") for q in ("lot", "obj", "plans")]
+        for f in out: self.log("decors : %s md5 %s" % (os.path.basename(f), md5_fichier(f)))
+        return out
+
     def e_greffe(self):
         """greffe_ha.py : code fige (HA_ETAT) + releves materialises dans cache/greffe_ha, entrees = sorties de cette
         construction ; resultat copie dans travail/greffe_arcade/constructions/<HA_NOM>/ (disposition de paquet_fbneo)"""
@@ -1035,6 +1140,7 @@ class Construction:
                "HA_UT=" + self.O["untranspile"],
                "HA_EXTRACT=" + self.ext, "HA_ANIMS=" + self.anims, "HA_XDATA=" + self.xdata, "HA_MODULES_SON=" + ms,
                "HA_MAME_RO9=" + self.travail("hyper"), "HA_MAME_RO5=" + self.travail("upper")]
+        self.avec_decors(cmd)
         if os.environ.get("HA_AUDIT") == "1": cmd.insert(2, "--audit")
         logp = os.path.join(self.S, "journaux", "greffe_hyperarcade.log"); t0 = time.time()
         with open(logp, "a", encoding="utf-8") as lg:
@@ -1053,6 +1159,16 @@ class Construction:
         out += [os.path.join(dst, f) for f in ("greffe.json", "assets.json", "greffe_donnees.bin", "ro9a_module.bin")]
         self.log("hyperarcade : sz3ud.03c md5 %s" % md5_fichier(out[0]))
         return out
+
+    def avec_decors(self, cmd):
+        """(decors) recette avec DECORS_LOTS=1 : lots de l'etape decors en cle HA_DECORS et DECORS_DONNEES=@HA_DECORS@ dans
+        --vars (la marque est remplacee apres le decoupage des interrupteurs : chemins a espaces permis)"""
+        i = cmd.index("--vars") + 1
+        if decors_demandes(cmd[i]):
+            if not os.path.isfile(os.path.join(self.decors_lots(), "sfa2_lot.bin")):
+                raise Echec("greffe : la recette demande les lots des decors (DECORS_LOTS=1), etape decors non faite")
+            cmd[i] += " DECORS_DONNEES=@HA_DECORS@"; cmd.append("HA_DECORS=" + self.decors_lots())
+        return cmd
 
     def e_paquet_ha(self):
         roms = self.roms("hyperarcade")
@@ -1092,6 +1208,10 @@ class Construction:
         the PSP ISO : never in the repository) ; 3. the graft with recipe HA_RECETTE_MAX + MAX_PREP / MAX_CACHE ;
         result copied to travail/greffe_arcade/constructions/<HA_ETAT>_max_fige (layout of paquet_fbneo.py ro9a_max)"""
         G = self.O["greffe"]; t0 = time.time()
+        if decors_demandes(self.vars_greffe(HA_RECETTE_MAX_BASE)) or decors_demandes(self.recette(HA_RECETTE_MAX)):
+            raise Echec("hyperarcademax : la variante MAX n'a pas de decors importes dans cette version (recette avec DECORS_LOTS=1 : "
+                        "HA_VARS remplace aussi la base de la greffe MAX) ; construire hyperarcade sans MAX / the MAX variant has "
+                        "no imported stages in this version")
         for x in (self.cache, self.max_donnees()):
             if " " in x: raise Echec("hyperarcademax : chemin avec une espace (--vars de greffe_ha.py) : %s" % x)
         base = self.greffe_ha("greffe_hyperarcademax", os.path.join(self.cache, "greffe_ha_maxbase"), HA_ETAT + "_maxbase",
@@ -1154,6 +1274,7 @@ class Construction:
         try:
             ident, v = PR.version(src)
         except PR.Refus as x:
+            if getattr(PR, "RefusJapon", None) and isinstance(x, PR.RefusJapon): raise NonPrisEnCharge(str(x))
             raise Echec(str(x))
         self.log("ISO PSP : %s (%.0f Mo), DISC_ID %s : disque %s" % (src, os.path.getsize(src) / 1e6, ident, v["nom"]))
         ok = True; out = []
@@ -1365,9 +1486,17 @@ class Construction:
             deps = ["module_" + JEUX[j]["module"], "afs", "arcade"] + (["gfx_upper"] if j == "hyper" else [])
             E.append(("gfx_" + j, deps, [U, M, os.path.dirname(U.rstrip("/"))], lambda j=j: self.e_gfx(j),
                       "tables de banques" + (" + ROM etendue + plans (hsfa_gfx/hsfa_plans)" if j != "sfa3" else "") + " de " + j))
+        if self.decors():                          # (decors) lots des decors importes, seulement si la recette les demande
+            T = os.path.join(DEPOT, "tools", "decors")
+            E.append(("decors", ["afs", "module_ro2"],
+                      arbre(os.path.join(T, "sfa1-iso")) + arbre(os.path.join(T, "sfa2-iso")) + arbre(os.path.join(T, "integration"))
+                      + [os.path.join(self.O["mwo3"], "mwo3_codec.py"), os.path.join(self.O["untranspile"], "anthgfx.py"),
+                         os.path.join(self.O["greffe"], HA_ETAT, "greffe", "decors", "decors_lots.py")], self.e_decors,
+                      "lots des decors SFA1 / SFA2 importes depuis l'ISO (extrait_sfa1/2.py, convertit_decors.py, verifie_lot_upper.py)"))
         if "hyperarcade" in self.jeux:
             G = self.O["greffe"]
-            E.append(("greffe_hyperarcade", ["module_ro5", "module_ro9", "afs", "son_hyper", "gfx_upper", "gfx_hyper"],
+            E.append(("greffe_hyperarcade", ["module_ro5", "module_ro9", "afs", "son_hyper", "gfx_upper", "gfx_hyper"]
+                      + (["decors"] if self.decors() else []),
                       [os.path.join(G, "greffe_ha.py"), os.path.join(G, "fige35.py"), os.path.join(G, "releves_tsv.py")]
                       + arbre(os.path.join(G, HA_ETAT)) + arbre(self.releves_greffe()),
                       self.e_greffe, "greffe du mode Arcade d'Upper dans Hyper (code fige %s, recette %s, greffe_ha.py)"
@@ -1569,10 +1698,13 @@ class Construction:
                 sorties = f()
             except Echec as x:
                 self.etat[nom] = dict(fait=False, erreur=str(x), date=time.strftime("%Y-%m-%d %H:%M:%S"))
+                if isinstance(x, NonPrisEnCharge):
+                    global MESSAGE_FIN; MESSAGE_FIN = str(x)
                 self.sauve_etat()
                 self.log("[%s] ECHEC : %s" % (nom, x), "!! ")
                 if nom == "max":
                     continue                          # squelettes : on continue
+                self.provenance("FAILED at step %s: %s" % (nom, x))
                 return 1
             self.etat[nom] = dict(fait=True, cle=cle, date=time.strftime("%Y-%m-%d %H:%M:%S"),
                                   duree=round(time.time() - t0), sorties=self.note_sorties(sorties))
@@ -1582,8 +1714,51 @@ class Construction:
             self.log("[%s] faite (%.0f s, %d sorties) (%d/%d, reste/left %s)" % (nom, time.time() - t0, len(sorties), n, N,
                                                                                  duree_texte(r)), "ok ")
             signale("etape", n=n, N=N, nom=nom, reste=r, fait=True)
+        self.provenance("finished (steps up to %s)" % E[fin - 1][0])
         self.log("=== termine", "")
         return 0
+
+    def provenance(self, issue):
+        """(outillage 2, 17/11) hsfa-travail/PROVENANCE.txt : commit of the repository (+ DIRTY), versions and full recipe
+        of the graft, options, environment, inputs, caches with their fingerprints, key of every step ; never in a zip,
+        never a step output (no cache key changes) ; scripts/construction/provenance.py ; never fails the build"""
+        try:
+            sys.path.insert(0, CONSTR)
+            import provenance as PV
+        except ImportError as e:
+            self.log("PROVENANCE.txt non ecrit : %s" % e); return
+        finally:
+            sys.path.pop(0)
+        ha = "hyperarcade" in self.jeux
+        um = self.uppermax or self.hyperarcademax
+        env = sorted("%s=%s" % (k, v) for k, v in os.environ.items()
+                     if k.startswith(("HSFA_", "HA_", "MAX_")) or k == "SOURCE_DATE_EPOCH")
+        etapes = lambda: ["%-22s %s %s key %s" % (n, "done" if e.get("fait") else "NOT DONE", e.get("date", ""), e.get("cle", "-"))
+                          for n, e in sorted(self.etat.items())]
+        p = PV.ecrit(os.path.join(self.S, "PROVENANCE.txt"), "hsfa_build.py, games %s : %s" % (",".join(self.jeux), issue), [
+            ("sources (git)", lambda: PV.git([os.path.join(DEPOT, d) for d in ("scripts", "tools", "src", "max")]
+                                             + sorted({v for v in self.O.values() if isinstance(v, str)}))),
+            ("versions built", ["HA_ETAT=%s HA_RECETTE=%s HA_NOM=%s (graft%s)" % (HA_ETAT, HA_RECETTE, HA_NOM, "" if ha else ", not built"),
+                                "HA_RECETTE_MAX_BASE=%s HA_RECETTE_MAX=%s (graft with MAX%s)" % (HA_RECETTE_MAX_BASE, HA_RECETTE_MAX,
+                                                                                         "" if self.hyperarcademax else ", not built"),
+                                "UM_ETAT=%s UM_ZONES_PSP=%s, MAX_ZONES_PSP used: %s (Upper MAX%s)" % (UM_ETAT, UM_ZONES_PSP, self.zones_psp(),
+                                                                                         "" if self.uppermax else ", not built")]),
+            ("graft recipe (full)", lambda: ["%s%s" % ("HA_VARS (environment) : " if os.environ.get("HA_VARS") is not None else
+                                                       "%s/greffe/%s : " % (HA_ETAT, HA_RECETTE), self.vars_greffe())] if ha else ["(graft not built)"]),
+            ("options", ["%s=%s" % kv for kv in sorted(vars(self.a).items())]),
+            ("environment (HSFA_*, HA_*, MAX_*, SOURCE_DATE_EPOCH)", env or ["(none)"]),
+            ("inputs", lambda: ["ISO %s : %s bytes" % (self.a.anthology, os.path.getsize(self.a.anthology) if os.path.isfile(self.a.anthology) else "?"),
+                                "PSP ISO %s" % (self.a.max or "(none)"), "arcade ROM %s" % (self.a.arcade or "(none: rebuilt from the ISO)"),
+                                "replay table %s" % (self.table_rejeu_source() if "hyper" in self.jeux else "(Hyper not built)")]),
+            ("caches (content fingerprints)", lambda: (["graft records %s : %s" % (self.releves_greffe(), PV.empreinte(self.releves_greffe()))] if ha else [])
+                + (["MAX cache %s : %s" % (self.max_donnees(), PV.empreinte(self.max_donnees()))] if um and os.path.isdir(self.max_donnees()) else [])
+                + (["MAX preparation %s : %s" % (os.path.join(self.cache, "max_prep_ro9"), PV.empreinte(os.path.join(self.cache, "max_prep_ro9")))]
+                   if self.hyperarcademax and os.path.isdir(os.path.join(self.cache, "max_prep_ro9")) else [])
+                or ["(no graft, no MAX)"]),
+            ("steps (etat.json : date and cache key)", etapes),
+            ("result", ["%s ; ROM and archive fingerprints: EMPREINTES.txt ; log: journal.txt" % issue]),
+        ])
+        if p: self.log("provenance : %s" % os.path.relpath(p, self.S))
 
 
 def bilan_cible(a):
@@ -1672,6 +1847,7 @@ def prevision(argv):
 
 
 def main():
+    global MESSAGE_FIN; MESSAGE_FIN = None
     if len(sys.argv) > 2 and sys.argv[1] == "_lancer":
         return _lancer(sys.argv[2])
     ap = parseur()
