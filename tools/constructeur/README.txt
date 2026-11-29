@@ -3,10 +3,14 @@ HSFA builder -- from your discs to the HSFA games, nothing to install
 
 You need:
   - your PS2 image of Street Fighter Alpha Anthology (USA, SLUS-21317), .iso or .chd;
-  - (optional) your PSP ISO of Street Fighter Alpha 3 MAX (Europe, ULES-00235), .iso or .chd:
+  - (optional) your PSP ISO of Street Fighter Alpha 3 MAX (USA ULUS-10062 or Europe ULES-00235), .iso or .chd:
     it adds Upper MAX (Eagle, Maki, Yun, Ingrid);
   - about 3 GB of free space (5 GB from a .chd) and 10 to 20 minutes.
 The builder contains no game data: everything is read from YOUR images.
+
+HSFA is FREE, and always will be: a non-commercial fan project. You never need to pay anyone to get it; there is no
+paid version. Official source: https://github.com/Rickow/HSFA (releases). If someone charges you for HSFA
+(subscription, membership page, paid download...), it does not come from this project.
 
 1. Download
    From the project release, take the zip for your system:

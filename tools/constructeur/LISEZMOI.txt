@@ -8,6 +8,10 @@ Il vous faut :
   - environ 3 Go libres (5 Go depuis un .chd), 10 a 20 minutes.
 Le constructeur ne contient aucune donnee de jeu : tout est lu sur VOS images.
 
+HSFA est GRATUIT, et le restera : projet de fan sans but commercial. Vous n'avez jamais a payer qui que ce soit pour
+l'avoir ; il n'existe aucune version payante. Source officielle : https://github.com/Rickow/HSFA (releases). Si quelqu'un
+vous fait payer HSFA (abonnement, page de soutien, telechargement payant...), cela ne vient pas de ce projet.
+
 1. Telecharger
    Dans la release du projet, prenez le zip de votre systeme :
      Windows : hsfa-constructeur-windows-x86_64.zip

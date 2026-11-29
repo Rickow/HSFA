@@ -2,6 +2,11 @@
 
 **English: [README.md](README.md)** (page principale : l'anglais est la langue par défaut du dépôt ; traductions françaises des documents clés en `<nom>.fr.md`)
 
+> **HSFA est gratuit, et le restera.** C'est un projet de fan, sans but commercial : vous n'avez jamais à payer qui que
+> ce soit pour l'avoir, et il n'existe aucune version payante, « premium » ou en avant-première. La seule source
+> officielle est ce dépôt et ses [releases](../../releases). Si quelqu'un vous demande de payer pour HSFA (abonnement,
+> page de soutien, téléchargement payant…), cela ne vient pas de ce projet.
+
 ## Jouer sous Windows en 3 étapes
 
 > **Aucune donnée de jeu n'est fournie.** Il faut votre propre image disque de *Street Fighter Alpha Anthology* (PS2,

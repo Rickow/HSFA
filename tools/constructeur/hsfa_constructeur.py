@@ -482,6 +482,8 @@ def _construit(H, image, sortie, psp, extra, journal, cible, jeux=None):
     if "uppermax" not in jeux: psp = None       # ISO PSP donnee sans Upper MAX choisi : ni lue ni decompressee
     elif not psp: raise ValueError("uppermax sans ISO PSP / without the PSP ISO")
     if not any(x == "--jeux" or x.startswith("--jeux=") for x in extra):   # (« -- --jeux ... » : hsfa_build decide)
+        journal("HSFA est gratuit : personne ne doit vous le faire payer / HSFA is free: nobody should charge you for it "
+                "(https://github.com/Rickow/HSFA)")
         journal("Jeux / games: %s" % ", ".join(libelle(j) for j in jeux))
         for l in texte_selection(selection(jeux, psp)):
             journal(l)

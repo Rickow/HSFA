@@ -2,6 +2,11 @@
 
 **Français : [README.fr.md](README.fr.md)** (English is the default language of the repository; the key documents keep a French translation as `<name>.fr.md`, the journal and the reports are in French)
 
+> **HSFA is free, and always will be.** It is a non-commercial fan project: you never need to pay anyone to get it,
+> and there is no paid, "premium" or early-access version. The only official source is this repository and its
+> [releases](../../releases). If someone asks you to pay for HSFA (subscription, membership page, paid download…), it
+> does not come from this project.
+
 ## Play on Windows in 3 steps
 
 > **No game data is provided.** You need your own disc image of *Street Fighter Alpha Anthology* (PS2, USA,

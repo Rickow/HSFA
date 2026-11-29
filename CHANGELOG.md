@@ -9,7 +9,9 @@ est dans le [journal](docs/journal/HANDOFF.md) (« §N ») et dans les [rapports
 
 ## Unreleased
 
-(nothing yet)
+- **HSFA is free**: a notice in the README (EN / FR), the builder's LISEZMOI / README and the builder log (first line of a
+  build): HSFA is a non-commercial fan project, nobody should charge for it; the only official source is the repository and
+  its releases. Builder README: the Upper MAX PSP image can be USA or Europe (it said Europe only).
 
 ## v0.1.13 (2026-11-28)
 
