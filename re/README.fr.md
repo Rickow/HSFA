@@ -22,6 +22,8 @@ Aucune donnée de jeu ici : seulement des adresses, des noms, des tailles, des t
 | `connaissances/z80_son.tsv` | pilotes son Z80 (v1.04 / v1.05 / v1.71…) : adresses dans la ROM son de chaque jeu (pilote et jeu rappelés en tête du rôle) |
 | `connaissances/champs.tsv` | champs de structures : joueur (`$FF8400 + $400·k`), objets, tâches, A5, structures PSP… |
 | `allocations.tsv` | registre des zones occupées (images 68K, blocs externes, RAM, ids de perso, ROM graphique…) |
+| `occupation.tsv` | (28/11) registre « ÉTAT COURANT » de la place de la greffe Hyper + Arcade (une ligne par zone, sans lignes périmées ; `allocations.tsv` reste le journal) : lu par `tools/greffe-arcade/construction/occupation.py` (`HSFA_OCCUPATION=observe|strict`) |
+| `drapeaux_ram.tsv` | (01/12) drapeaux et cases fixes de la RAM de la greffe (`$FF7E00-$FF7FFF`), une ligne par case : rôle, posé par, **remis à zéro par** (leçon R01), interrupteur ; contrôle `tools/relecture/controle_drapeaux.py` ; fichier à part pour ne pas changer `occupation.tsv` (en-tête figé lu par `occupation.py`, lignes par plage) |
 | `outils/quoi.py` | recherche par adresse (tout espace, homologues et plages compris), nom ou mot-clé |
 | `outils/verifie.py` | contrôle : colonnes, formes d'adresse, doublons, sources, anonymat, chevauchements |
 | `outils/zones.py` | liste des zones par cible, recherche d'une plage, contrôle des chevauchements |
@@ -32,6 +34,9 @@ table | variable | champ | structure | format | constante), `nom`, `role`, `tail
 « 0,82 (12 votes) » pour la Rosette) et `outil` (script qui produit ou utilise l'entrée). `champs.tsv` : `structure`, `decalage_ps2`, `decalage_arcade`, `decalage_autres`, `espaces`,
 puis les mêmes colonnes. `allocations.tsv` : `cible`, `debut`, `fin` (inclusive), `occupant`, `etat` (utilisé |
 réservé | libre prouvé), `source`, `remarque`.
+`occupation.tsv` : `genre` (sous_800, code_traduit, donnees_image, image_haut, code_max, table_hachage, trou, ext,
+codes_e0_f545, codes_e0_f351, codes_e5, gfx, ram, id_perso, id_decor, coeur ; (01/12) ressources comptées des décors, réservées par la construction et absentes du relevé statique : t3, fenetre_<TABLE> (décalage dans la fenêtre de 64 Ko d'une table à en-tête, en-tête en $8000), blocs_bib1, pages_bib2_f<N> / pages_bib3_f<N>), `pilote` (ha | ham | *), `debut`, `fin` (inclusive),
+`proprietaire`, `etat` (origine | utilisé | réservé | libre | interdit_emis | a_reprouver | interdit_bouger), `preuve` `coeur` / `interdit_bouger` (29/11) : un point que le cœur FBNeo HSFA lit à une place FIXE ou par signature (signatures de ROM des correctifs 0018 / 0019 / 0020, RAM du jeu lue par le cœur, bases de plans marquées) : une règle, pas une place ; contrôlé entre deux constructions par `tools/relecture/controle_coeur.py`., `marge`, `interrupteur`, `source`.
 
 ```
 python3 re/outils/quoi.py 0x6139A4        # adresse d'exécution PS2

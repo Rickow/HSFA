@@ -308,6 +308,8 @@ Plans : ombres `$22-$2C.W` s16 identité (12-22 sites chacune) ; accumulateurs `
 
 ### 8.4 Appels au moteur (`correspondances_complement.tsv`, 5 ajouts, méthode d'ADRESSES-MAX-UPPER)
 
+(08/12, session MAX) **+2** : `$A7202` → `0x1eee94` et `$A723C` → `0x1ef134` (arrêt sur la cible en X / en Y, bits 0 / 1 de `$3C`), appelés par la phase 1 de `$49/$30` d'Ingrid (`SFA3MAX_ACTEURS_PHASE1`) ; corps comparés en entier (arcade, carte d'Upper, image PSP chargée) ; ils figuraient déjà ci-dessous parmi les candidats relevés.
+
 Homologue = cible des sites d'appel arcade alignés (étiquette MIPS « fichier XXXX ») puis 1re instruction dans
 `carte_image.txt` ; corps comparé :
 
@@ -322,7 +324,7 @@ Homologue = cible des sites d'appel arcade alignés (étiquette MIPS « fichier 
 Candidats relevés mais **non ajoutés** (pas appelés par la source actuelle ; début du corps seulement comparé) :
 `$AA5D2` → `0x20e1f0`, `$AA756` → `0x20e9a0` (⚠ 6e instr. : arcade `$0(A6)`, Upper `$1C(A6)`), `$AAB44` → `0x210908`,
 `$A888E` → `0x1fbabc`, `$A997C` → `0x206590` (⚠ `$0(A6)` / `$48(A6)`), `$A7196` → `0x1eea18`, `$A71CC` → `0x1eec48`,
-`$A7202` → `0x1eee94`, `$A723C` → `0x1ef134`, `$AA83C` → `0x20eef0` (étiquette `0x20eee0` ; l'autre cible alignée,
+`$AA83C` → `0x20eef0` (étiquette `0x20eee0` ; l'autre cible alignée,
 `0x20e530`, est un faux appariement).
 
 Validation (`valide_contre_upper.py --acteurs`, sortie `validation_acteurs.tsv`) : sites arcade restreints au code

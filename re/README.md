@@ -22,6 +22,8 @@ No game data here: only addresses, names, sizes, types and descriptions.
 | `connaissances/z80_son.tsv` | Z80 sound drivers (v1.04 / v1.05 / v1.71…): addresses in each game's sound ROM (driver and game stated at the start of the role) |
 | `connaissances/champs.tsv` | structure fields: player (`$FF8400 + $400·k`), objects, tasks, A5, PSP structures… |
 | `allocations.tsv` | register of occupied areas (68K images, external blocks, RAM, character ids, graphics ROM…) |
+| `occupation.tsv` | (28/11) **current-state** register of the Hyper + Arcade graft's room (one line per area, no stale lines; `allocations.tsv` stays the log): read by `tools/greffe-arcade/construction/occupation.py` (`HSFA_OCCUPATION=observe|strict`) |
+| `drapeaux_ram.tsv` | (01/12) flags and fixed cells of the graft's RAM (`$FF7E00-$FF7FFF`), one line per cell: role, set by, **reset to zero by** (lesson R01), switch; check `tools/relecture/controle_drapeaux.py`; a separate file so that `occupation.tsv` does not change (fixed header read by `occupation.py`, one line per range) |
 | `outils/quoi.py` | lookup by address (any space, homologues and ranges included), name or keyword |
 | `outils/verifie.py` | check: columns, address forms, duplicates, sources, anonymity, overlaps |
 | `outils/zones.py` | list of areas per target, lookup of a range, overlap check |
@@ -32,6 +34,9 @@ table | variable | champ | structure | format | constante), `nom`, `role`, `tail
 "0,82 (12 votes)" for the Rosetta) and `outil` (script that produces or uses the entry). `champs.tsv`: `structure`, `decalage_ps2`, `decalage_arcade`, `decalage_autres`, `espaces`,
 then the same columns. `allocations.tsv`: `cible`, `debut`, `fin` (inclusive), `occupant`, `etat` (utilisé |
 réservé | libre prouvé), `source`, `remarque`.
+`occupation.tsv`: `genre` (sous_800, code_traduit, donnees_image, image_haut, code_max, table_hachage, trou, ext,
+codes_e0_f545, codes_e0_f351, codes_e5, gfx, ram, id_perso, id_decor, coeur ; (01/12) counted resources of the stages, reserved by the build and absent from the static survey : t3, fenetre_<TABLE> (offset in the 64 KB window of a header table, header at $8000), blocs_bib1, pages_bib2_f<N> / pages_bib3_f<N>), `pilote` (ha | ham | *), `debut`, `fin` (inclusive),
+`proprietaire`, `etat` (origine | utilisé | réservé | libre | interdit_emis | a_reprouver | interdit_bouger), `preuve` `coeur` / `interdit_bouger` (29/11): a point that the HSFA FBNeo core reads at a FIXED place or by a signature (ROM signatures of patches 0018 / 0019 / 0020, game RAM read by the core, marked plane bases): a rule, not room; checked between two builds by `tools/relecture/controle_coeur.py`., `marge`, `interrupteur`, `source`.
 
 ```
 python3 re/outils/quoi.py 0x6139A4        # PS2 runtime address

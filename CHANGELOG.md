@@ -9,6 +9,90 @@ est dans le [journal](docs/journal/HANDOFF.md) (« §N ») et dans les [rapports
 
 ## Unreleased
 
+- **Single regression bench (`tools/bancs/banc_ref.py`, 08/12, repository only)**: the two diverging copies of the bench
+  are merged; `obs_charge.lua` v2 reads where the code-address table lives in the build's own conversion core (no fixed
+  address); new permanent observation `banc_ref_lua/obs_retires.lua` (Upper and Upper MAX): a player 1 / player 2 tile
+  dropped in a fight because its bank has no entry, or a bank file missing in a fight, is a clear KO (`--sans-retires`
+  gives "NOT CHECKED", never OK). Games and builds unchanged.
+- **MAX endings, work in progress (08/12, repository only, all switches off by default, the 6 builds in service are
+  byte-identical)**: phase 1 of the ending actor class `$49` (PSP per-frame routines, bounds guard), two engine calls for
+  Ingrid's ending, Yun's ending background greyed from its own palette and in the PSP colours (`SFA3MAX_FOND_PSP`), end-stage
+  tiles stored once when chained images are on, `hud_apercu_max.py` reads its JSON as UTF-8. The PSP version is the
+  reference for everything specific to the MAX characters.
+
+- **Hyper + Arcade, stages: per-stage table at the match entry (step T, `DECORS_T`, default 0; candidate recipes
+  `vars_ro9b2.txt` / `vars_ro9b2_max.txt`, the builder still uses ro9b1)**: any number of imported stages can be activated
+  together (`DECORS_LISTE`), where the build refused a second one. The head of the match-entry stubs is kept word for word
+  (every Upper stage takes its path of today); the branch of the imported stages jumps to two small 68K switches that read
+  ONE table of 88 words composed from the stage catalogue (new column `T_entree` = `repli:NN`, the Hyper stage played when
+  a stage is not activated) and give exactly the cycles of today on every path (proved stage by stage on the bytes,
+  `tools/decors/preuves/cycles_entree.py`; registers used by the switches proved dead, read in the code and measured by a
+  bench probe). The D4 rule now has a single source for the MAX characters (`max_fiche.tsv`, tokens `fiche` / `@decor`)
+  and frozen bytes (`decors/d4/t_d4_fige.tsv`). New permanent checks: requested stage even and `$00-$FE` (D4 rule, bench Lua,
+  `tools/bancs/controle_decors_joues.py`), poses made after the translation listed by the translator
+  (`b9/poses_apres_traduction.tsv`) and checked against the map (`tools/relecture/octets_carte.py`), `cycles_talons.py`
+  stops on a stub posed after the translation, `x2_communes.py` compares the step-T table of both drivers. Recipes in
+  service: unchanged (same ROM).
+
+- **Upper and Upper MAX at 140 % 68000 clock** (decision of 01/12, until the optimisation pass): `sfa3uhsfa.zip` and
+  `sfa3umhsfa.zip` get the key `cpu_68k=140` (core patch 0038, already in the v0.1.13 cores: no core change; checked on the
+  release core for both drivers). One value per game, in `hsfa_build.py` (`CPU_68K`); the step `prog_<game>` writes it to
+  `horloge.json` of the construction folder, `paquet_fbneo.py` puts it in the zip config and the builder reads the zip back
+  (missing key = build error). Zips otherwise unchanged (only the `config` table of `hsfa_tab.bin`). At 100 % the combat of
+  both games ran at « 2 lists for 3 frames » (combat frames without a list: Upper MAX 28.9 % over 64 VERSUS crossings,
+  Upper 31.3 % on one Arcade run); at 140 %: 0.32 % and 0.07 %. Bench: `--horloge` and the
+  game's clock now also apply to the games `upper` and `upper_max` (they were silently ignored).
+
+- **Hyper + Arcade with the MAX characters (`sfa3hamhsfa`): same base as Hyper + Arcade (ro9b1)**: the MAX variant is no
+  longer built on the old ro9a45 base. `vars_ro9b1_max.txt` = the `vars_ro9b1.txt` tokens, then MAX keys only (checked
+  token by token by the builder); the MAX preparation is made on the Hyper + Arcade build of the same run; the variant
+  keeps the imported stage `$64` (refusal lifted) and gets Eagle's own cries by version (`MAX_CRIS_VERSION`). One sheet
+  for the four MAX characters (`greffe/max/max_fiche.tsv`, cross-checked against Upper MAX), no per-character value left
+  in the code; Hyper's table T_5b4190 (lot E) is copied to T4 and its reader redirected (same instruction): the X2 window
+  of the MAX driver is the one of Hyper + Arcade, checked at every build. Register `re/occupation.tsv`: one description
+  for both drivers, emplacement 0 codes `$7000-$7FFF` / `$C000+` reserved for the MAX characters, T4 sub-places for the
+  four. Hyper + Arcade itself: unchanged (same ROM). The old ro9a45 MAX recipe rebuilds at the commit « Builder: the MAX variant is built on the Hyper + Arcade build of the same run » (tag max-ro9b1-preuve-kM; proved: zip = the frozen one).
+
+- **Hyper + Arcade, build: single stage catalogue (0 byte changed)**: everything that belongs to a stage is now written in
+  ONE place, `decors/decors_catalogue.tsv` of the graft: one line per stage, Upper's 40 (GENERATED by the build from
+  Upper's tables, which stops if the committed lines differ) and the 31 imported ones (family, plane bases, lot section or
+  borrowing `=XX` of every table, handlers). T3, the 6 jump tables, the families and the family copies are composed from
+  it (`decors_tables.tsv` keeps the tables' format only); each construction writes the resolved catalogue and its limits
+  to `DECORS_CATALOGUE.tsv` and, with `HSFA_OCCUPATION`, reserves each counted resource in `re/occupation.tsv` (new
+  genres `t3`, `fenetre_<TABLE>`, `blocs_bib1`, `pages_bib2_f<N>` / `pages_bib3_f<N>`). Adding a stage = filling one line
+  (`docs/methodes/ajouter-un-decor-importe.md` §2). The recipes in service give their frozen copies byte for byte
+  (`vars_ro9b1`, `vars_ro9b`, their twins, `vars_ro9a51` and its twin, `vars_ro9a45`); end-to-end check from the ISO
+  (6 games, MAX variant included): the 6 zips identical to those of the ro9b1 control build.
+- **Builder: Hyper + Arcade is now ro9b1, « case 1 » fixed at 0 cycle, in service** (`HA_RECETTE = "vars_ro9b1.txt"`,
+  user decisions of 29/11 and 01/12, after a test of the trial zip): switch `CAS1_FRACTION` of the graft
+  (`etape3/greffe3.py`, 0 / absent by default: the other recipes are unchanged byte for byte), recipe `vars_ro9b1.txt` =
+  `vars_ro9b.txt` + `CAS1_FRACTION=1`. Case 1 is no longer an expected difference: it is fixed. The native handler of a stage object that falls and shakes (dust clouds and
+  debris, `0x525198`) copied every frame an X fraction it never wrote (an original defect, also on the arcade: a leftover
+  of the previous object, which changed with the layout of the data, ±1 pixel every other frame). Its state 0 had a
+  redundant `CLR.W $000C(A6)`; it now clears the fraction, `CLR.W $0040(A6)`, as the programmers do elsewhere: same
+  instruction, same length, 0 cycle. Only one 16-bit word of the image changes (`sz3ud.04c` `9f65b6dc` -> `9ee02fc5`);
+  instruction forms, jump tables, core-read addresses and CONV unchanged. Single bench against `ro9b_fige` (`--listes`,
+  140 %): journals, durations, seeds identical everywhere; only the positions of these objects and of the later occupants
+  of their slot change (object lists, one sentinel, and in the stage part 33 of 160 captures by one pixel); cadence (turns,
+  idle time, saturated frames) identical frame by frame at 140 % and 100 %. Expected differences:
+  `tools/bancs/banc_ref_attendus/ro9b1_contre_ro9b.tsv`. Builder (construction `ro9b1_fige`): end to end from the ISO,
+  twice, identical zips; the other games and the MAX variant unchanged; program ROMs = the frozen `ro9b1_fige`
+  (`sz3ud.03c` `de18d5c2` unchanged). Journal §264, §265.
+- **Builder: Hyper + Arcade is now ro9b** (`HA_RECETTE = "vars_ro9b.txt"`, user decision of 29/11, after a test of the
+  trial zip): the restructured base of the graft, on which the next stages are built. **Visible change**: the world map
+  shown before the first match of the ZERO / ZERO 2 / ALPHA versions. Their starting stages (the D4 rule) read Upper's
+  start table beyond its 40 entries, so the cursor started from a wrong point that moved from one build to the next; it
+  now starts from the character's country (a 96-entry table, data only, 0 cycle). Limit kept: for the stages that
+  Upper treats as secret (Akuma, Sakura, Dhalsim in ZERO 2 / ALPHA, Adon, Guy in ZERO) the cursor stays still at the
+  start, as before. The rest changes nothing on screen: the data of the image moved up to `$CA000` (40 780 bytes free
+  for the translated code), the menus' stubs moved to the top of the stages' 68K reserve, the stage tables and their six
+  jump tables have 128 entries (room for the next imported stages), the X2 tables block may grow to 128 KB, and the base
+  was built and checked in the workshop with the occupation register in strict mode (`re/occupation.tsv`,
+  `tools/greffe-arcade/construction/occupation.py`: nothing overlaps; the builder does not run this check). Fights and match entries keep their cycles (static checks of every step: instruction forms, jump
+  tables, core-read addresses; single bench « same result », `tools/bancs/banc_ref.py --equivalence`: expected
+  differences only, the world map and an invisible ±1 pixel of a falling stage object, an original defect of the
+  game; captures 9 530 / 9 530 identical). `sz3ud.03c` `de18d5c2`, `sz3ud.04c` `9f65b6dc`, `sz3.09c` `f629f83f`; tiles,
+  sound and config of the zip unchanged. Journal §263.
 - **HSFA is free**: a notice in the README (EN / FR), the builder's LISEZMOI / README and the builder log (first line of a
   build): HSFA is a non-commercial fan project, nobody should charge for it; the only official source is the repository and
   its releases. Builder README: the Upper MAX PSP image can be USA or Europe (it said Europe only).
