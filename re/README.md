@@ -10,6 +10,28 @@ end).
 
 No game data here: only addresses, names, sizes, types and descriptions.
 
+## Read first: general rules and pitfalls
+
+1. **Search before reading code**: `python3 -I -B re/outils/quoi.py <address | name | keyword>` (all spaces,
+   homologues and ranges included). A table or field already described here once cost hours to find.
+2. **RAM bytes ("CPS2 mode" recipe, XOR 1)**: it holds for code TRANSLATED from MIPS (image = arcade XOR 1 for a
+   byte). It does NOT hold for 68K code written by the translator itself (vblank, stubs, conversion routines), which
+   keeps the arcade numbering: the frame counter is `$FF8080` on both sides. Before setting or reading a byte on the
+   bench, read the instruction that writes it in the image (`carte_image.txt`).
+3. **Confidence**: a "supposé" line, or a "non vérifié" caveat, is never a working basis; check it first (and fix
+   the line).
+4. **`img_*` addresses**: they belong to ONE build and move with every rebuild; read the `carte_image.txt` of the
+   build in use.
+5. **PS2 and PSP addresses**: `ro3` / `ro5` / `ro9` = file offset + `0x1F0000`; PSP = EBOOT offset − `0x74` (never
+   `+ 0x1F0000`). A table read in `sfa3_prog.bin` (opcode view) is wrong.
+6. **Revisions**: `arcade` = `sfa3ud` (980904); the Anthology follows revision 980727. A gap between the
+   translation and `sfa3ud` is also checked against 980727 and against the original PS2 module before it is called
+   "from the translation".
+7. **Object structures**: the structure type (player, object, task, ending actor…) belongs in `champs.tsv`
+   (`structure` column); a field without a type does not allow concluding that two handlers do not conflict.
+8. **Record as you go**: every established fact goes to the workshop's `re_ajouts/`, in this folder's format (a
+   LINE for a new fact, a complement only for an existing line).
+
 ## Files
 
 | file | content |

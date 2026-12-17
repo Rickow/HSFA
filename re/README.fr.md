@@ -10,6 +10,28 @@ coordonnées et non de pointeurs…) et **ne pas répéter les erreurs**. Ce n'e
 
 Aucune donnée de jeu ici : seulement des adresses, des noms, des tailles, des types et des descriptions.
 
+## À lire d'abord : règles générales et pièges
+
+1. **Chercher avant de lire le code** : `python3 -I -B re/outils/quoi.py <adresse | nom | mot-clé>` (tous les espaces,
+   homologues et plages compris). Une table ou un champ déjà décrit ici a déjà coûté des heures à retrouver.
+2. **Octets de la RAM (recette « mode CPS2 », XOR 1)** : elle vaut pour le code TRADUIT depuis le MIPS (image =
+   arcade XOR 1 pour un octet). Elle ne vaut PAS pour le code 68K écrit par le traducteur lui-même (vblank, talons,
+   routines de conversion), qui garde la numérotation de l'arcade : le compteur d'images est `$FF8080` des deux côtés.
+   Avant de poser ou de lire un octet au banc, relire l'instruction qui l'écrit dans l'image (`carte_image.txt`).
+3. **Confiance** : une ligne « supposé », ou une mise en garde « non vérifié », n'est jamais une base de travail ;
+   la vérifier d'abord (et corriger la ligne).
+4. **Adresses `img_*`** : propres à UNE construction, elles bougent à chaque reconstruction ; relire le
+   `carte_image.txt` de la construction utilisée.
+5. **Adresses PS2 et PSP** : `ro3` / `ro5` / `ro9` = décalage dans le fichier + `0x1F0000` ; PSP = décalage dans
+   l'EBOOT − `0x74` (jamais `+ 0x1F0000`). Une table lue dans `sfa3_prog.bin` (vue opcodes) est fausse.
+6. **Révisions** : `arcade` = `sfa3ud` (980904) ; l'Anthology suit la révision 980727. Un écart entre la traduction
+   et `sfa3ud` se qualifie aussi contre 980727 et contre le module PS2 d'origine avant d'être dit « de la traduction ».
+7. **Structures d'objets** : le type de la structure (joueur, objet, tâche, acteur de fin…) est à écrire dans
+   `champs.tsv` (colonne `structure`) ; un champ sans type ne permet pas de conclure à l'absence de conflit entre
+   deux gestions.
+8. **Verser au fil de l'eau** : tout fait établi va dans le `re_ajouts/` de l'atelier, au format de ce dossier (une
+   LIGNE pour un fait nouveau, un complément seulement pour une ligne existante).
+
 ## Fichiers
 
 | fichier | contenu |
