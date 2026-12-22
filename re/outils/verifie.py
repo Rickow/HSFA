@@ -6,6 +6,8 @@ Contrôles :
   - colonnes obligatoires remplies ; genre, confiance, état dans les listes admises ;
   - adresses bien formées selon l'espace ($ + 6 chiffres pour l'arcade, 0x… pour PS2 / PSP, plages
     début <= fin), homologues `espace:adr` avec un espace connu, déplacements `+$xx` ;
+  - adresses ro3 / ro5 / ro9 (principales et homologues) sous 0x1F0000 : erreur, c'est un décalage de fichier (adresse
+    d'exécution = décalage + 0x1F0000), sauf si la ligne dit « hors module » (exécutable principal de la PS2) ;
   - doublons (même fichier, même adresse, même genre, même nom = erreur ; même adresse et même genre
     sous deux noms = avertissement) ;
   - sources : chaque `§N` doit exister dans docs/journal/HANDOFF.md, chaque chemin du dépôt cité doit
@@ -32,6 +34,8 @@ FORME = {
     # ro1 / ro2 (SFA1 / SFA2 de l'Anthology) : adresse PS2 en mémoire, ou élément de X_DATA (eNNN) pour une donnée de fichier
     'ro1': r'(?:0x[0-9A-F]{1,8}|e[0-9]{3})', 'ro2': r'(?:0x[0-9A-F]{1,8}|e[0-9]{3})',
 }
+BASE_MODULE = 0x1F0000      # adresse de chargement des modules PS2
+HORS_MODULE = re.compile(r'hors (?:du )?module', re.I)
 ANONYMAT = re.compile(r'/home/[A-Za-z]|/run/m[e]dia|/Users/[A-Za-z]|/tmp/claude-\d|@gmail\.|C:\\\\Users', re.I)
 OCTETS = re.compile(r'\b(?:[0-9A-Fa-f]{2}[ ,]){12,}[0-9A-Fa-f]{2}\b|\b[0-9A-Fa-f]{32,}\b')
 CHEMIN = re.compile(r'(?<![\w<>/.-])((?:docs|tools|max|src|scripts|patches|re|legacy)/[\w./-]*\w)')
@@ -74,6 +78,17 @@ def controle_adresse(R, ou, fichier, texte):
         return
     if m.group(2) and K.hexv(m.group(2)) < K.hexv(m.group(1)):
         R.e(ou, 'plage inversée « %s »' % texte)
+
+
+def controle_base_module(R, ou, espaces_adresses, texte):
+    """adresse d'exécution exigée pour les modules PS2 : rien d'un module n'est chargé sous BASE_MODULE"""
+    if HORS_MODULE.search(texte):
+        return
+    for esp, adr in espaces_adresses:
+        p = K.plage(adr) if K.ALIAS.get(esp, esp) in ('ro3', 'ro5', 'ro9') and adr.startswith('0x') else None      # pas les déplacements « +$xx »
+        if p and p[0] < BASE_MODULE:
+            R.e(ou, "%s:%s sous 0x1F0000 : décalage de fichier ? (exécution = 0x%X ; sinon écrire « hors module »)"
+                % (esp, adr, p[0] + BASE_MODULE))
 
 
 def controle_autres(R, ou, texte, champ=False):
@@ -165,6 +180,7 @@ def main():
                     if d[col] and not re.fullmatch(r'\+\$[0-9A-F]+(-\+?\$[0-9A-F]+)?', d[col]):
                         R.e(ou, '%s mal formé « %s » (forme +$1A, majuscules)' % (col, d[col]))
                 controle_autres(R, ou, d['decalage_autres'], champ=True)
+                controle_base_module(R, ou, K.autres(d['decalage_autres']), texte)
                 cle = (d['structure'], d['decalage_ps2'], d['decalage_arcade'], d['nom'])
             else:
                 if d['genre'] not in K.GENRES:
@@ -172,6 +188,7 @@ def main():
                 if d['adresse'] or (not d['adresse_autres'] and d['genre'] not in ('format', 'structure', 'constante')):
                     controle_adresse(R, ou, fichier, d['adresse'])
                 controle_autres(R, ou, d['adresse_autres'])
+                controle_base_module(R, ou, [(fichier, d['adresse'])] + list(K.autres(d['adresse_autres'])), texte)
                 cle = (d['adresse'], d['genre'], d['nom'])
                 cle2 = (d['adresse'] or '-' + d['nom'], d['genre'])
                 if cle2 in vus2 and cle not in vus and fichier != 'z80_son':

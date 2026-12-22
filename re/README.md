@@ -24,6 +24,8 @@ No game data here: only addresses, names, sizes, types and descriptions.
    build in use.
 5. **PS2 and PSP addresses**: `ro3` / `ro5` / `ro9` = file offset + `0x1F0000`; PSP = EBOOT offset − `0x74` (never
    `+ 0x1F0000`). A table read in `sfa3_prog.bin` (opcode view) is wrong.
+   `verifie.py` refuses a `ro3` / `ro5` / `ro9` address below `0x1F0000` (a file offset) unless the line says
+   « hors module » (main PS2 executable).
 6. **Revisions**: `arcade` = `sfa3ud` (980904); the Anthology follows revision 980727. A gap between the
    translation and `sfa3ud` is also checked against 980727 and against the original PS2 module before it is called
    "from the translation".
