@@ -122,7 +122,7 @@ jobs:
         run: |
           python tools/decors/integration/test_lots.py
           "dist/${{ matrix.exe }}" tools/decors/integration/test_lots.py
-      - name: Plan du constructeur avec la recette par defaut a decors (vars_ro9a51, DECORS_LOTS=1 -> module_ro2, decors) et sans decors (vars_ro9a50 par HA_VARS)
+      - name: Plan du constructeur avec la recette par defaut a decors (vars_ro9a52, DECORS_LOTS=1 -> module_ro2, decors) et sans decors (vars_ro9a50 par HA_VARS)
         run: |
           python scripts/construction/test_plan.py
           HA_VARS="$(cat tools/greffe-arcade/construction/ro9a41/greffe/vars_ro9a50.txt)" python scripts/construction/test_plan.py

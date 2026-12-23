@@ -809,6 +809,11 @@ def main():
         print("ecritures de registre tombees sans traduction : %d (chutes.json)" % len(T.CHUTES))
     print("reset -> $%x (mips %x), IRQ2 -> $%x (mips %x), donnees $%x, non resolus %d"
           % (lab(va_reset), va_reset, lab(va_irq2), va_irq2, T.DATA_BASE, unres))
+    print("signe des longs echanges (SIGNE_ECH) : %d site(s) %s" % (len(T.SIGNE_ECH_N), ' '.join('%x:%s' % q for q in sorted(T.SIGNE_ECH_N.items()))))
+    if any(v.startswith("REFUS") for v in T.SIGNE_ECH_N.values()): raise SystemExit("SIGNE_ECH : signe non rendu, ARRET")
+    print("appels par table tenue par un registre (JALR_TABLE) : %d %s" % (len(T.JALR_TABLE_N), ' '.join('%x' % q for q in sorted(T.JALR_TABLE_N))))
+    if T.JALR_PERDU: print("jalr sans instruction emise : %d %s" % (len(T.JALR_PERDU), ' '.join('%x' % q for q in sorted(T.JALR_PERDU))))
+    print("BIT_LONG=%d : %d test(s) d'un bit de long aux moities echangees %s" % (T.BIT_LONG, len(set(T.BIT_LONG_N)), ' '.join('%x' % v for v in sorted({x[2] for x in T.BIT_LONG_N}))))
 
 if __name__ == "__main__":
     main()

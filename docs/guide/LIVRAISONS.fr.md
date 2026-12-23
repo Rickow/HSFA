@@ -144,6 +144,7 @@ depuis la v0.1.2, Recalbox ; leurs SHA-256 sont dans `SHA256SUMS.txt` de la rele
 
 | release | date | patchs du cœur | remarque |
 |---|---|---|---|
+| v0.1.14 (stable) | 2026-12-23 | 0001-0027, 0029-0033, 0036-0038, 0007b | mêmes cœurs que la v0.1.13 (mêmes archives, mêmes noms) ; corrections de coups et de garde (ticket #3) dans les cinq jeux : Hyper + Arcade ro9a52, Upper MAX max63 |
 | v0.1.13 (stable) | 2026-11-28 | 0001-0027, 0029-0033, 0036-0038, 0007b | cœurs neufs (lot du 2026-11-24 ; autonome W01-W07) : pilote d'un jeu de test (0033), emplacement 5 (0036), bases des plans d'un décor importé (0037), CPU clock Auto (0038) ; Hyper + Arcade ro9a51 (décor de Bison d'Alpha 2, 140 %), Upper MAX max62 |
 | v0.1.12 (stable) | 2026-11-17 | 0001-0027, 0029-0032, 0007b | mêmes cœurs que la v0.1.11, la v0.1.10 et la v0.1.9 (lot du 12/11b) ; nouveau constructeur, Hyper + Arcade ro9a45, Upper MAX max61 |
 | v0.1.11 (stable) | 2026-11-15 | 0001-0027, 0029-0032, 0007b | mêmes cœurs que la v0.1.10 et la v0.1.9 (lot du 12/11b) ; correctifs du constructeur seulement |

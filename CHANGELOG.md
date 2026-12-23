@@ -9,6 +9,8 @@ est dans le [journal](docs/journal/HANDOFF.md) (« §N ») et dans les [rapports
 
 ## Unreleased
 
+Not in v0.1.14, which is a maintenance release built from v0.1.13. Work described here is not in the released builder.
+
 - **Single regression bench (`tools/bancs/banc_ref.py`, 08/12, repository only)**: the two diverging copies of the bench
   are merged; `obs_charge.lua` v2 reads where the code-address table lives in the build's own conversion core (no fixed
   address); new permanent observation `banc_ref_lua/obs_retires.lua` (Upper and Upper MAX): a player 1 / player 2 tile
@@ -93,9 +95,31 @@ est dans le [journal](docs/journal/HANDOFF.md) (« §N ») et dans les [rapports
   differences only, the world map and an invisible ±1 pixel of a falling stage object, an original defect of the
   game; captures 9 530 / 9 530 identical). `sz3ud.03c` `de18d5c2`, `sz3ud.04c` `9f65b6dc`, `sz3.09c` `f629f83f`; tiles,
   sound and config of the zip unchanged. Journal §263.
+
+## v0.1.14 (2026-12-23)
+
+Stable version, small fix release: it replaces v0.1.13 as the recommended version. Corrections of the translator only, each
+one under its own switch, in the three translators (`src/hsfa`, graft e47, MAX integration 2b31). Same cores as v0.1.13. All
+five games change: rebuild them. Programs (`sz3ud.03c`): SFA3 `9e57debb`, Upper `48bc2996`, Hyper `31e28d9a`, Upper MAX
+`8270c3d3` (max63), Hyper + Arcade `a3a33e61` (ro9a52 = ro9a51 + the switches, `HA_RECETTE = "vars_ro9a52.txt"`).
+
+- **Backward aerial Tatsumaki** (public issue 3; `SIGNE_ECH`, five games): Ryu, Evil Ryu, Ken, Akuma and Shin Akuma keep
+  their speed. The sign of a long whose words are swapped in memory was read on the wrong word. Same cause: Chun-Li's Yoso
+  Kyaku (five games), Vega's EX slide (Hyper, Hyper + Arcade); Guile's EX moves used the same faulty check (Hyper, Hyper +
+  Arcade; no visible change seen).
+- **Chip damage** (public issue 3; `JALR_TABLE`, Hyper and Hyper + Arcade): a guarded special or super dealt full damage; a
+  call through a table was not translated.
+- **Counter moves** (`BIT_LONG`, Hyper and Hyper + Arcade): Cammy's Cannon Revenge, Sodom's Shiraha Catch and V-ism Cody's
+  dodges read the height of the attack in the wrong byte.
+- **SFA3, VERSUS presentation** (`AIG_D1_SEUL`): the portraits slide in, as in the arcade game.
+- Builder: `CLES_JEU` lists the switches of each game; `HSFA_CLES=` (empty) gives the v0.1.13 programs back, byte for byte.
+- Builder on Windows: the zips it makes have the same contents as on Linux, file by file, but another md5 (the files are
+  compressed differently; measured on 23/12 on the five games).
 - **HSFA is free**: a notice in the README (EN / FR), the builder's LISEZMOI / README and the builder log (first line of a
   build): HSFA is a non-commercial fan project, nobody should charge for it; the only official source is the repository and
   its releases. Builder README: the Upper MAX PSP image can be USA or Europe (it said Europe only).
+- Known defect, not fixed here: in Hyper and Hyper + Arcade, the SFA1 / SFA2 voices are too loud compared with the SFA3
+  voices (it needs new cores).
 
 ## v0.1.13 (2026-11-28)
 

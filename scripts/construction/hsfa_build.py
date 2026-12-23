@@ -64,7 +64,8 @@ OUTILS_DEFAUT = {
 # paquet_fbneo.py et ecrit dans hsfa_info.txt) en derive : vars_ro9a51.txt -> ro9a51_fige (copie figee de l'atelier :
 # ro9a51_candidat_fige, construite sans CPU_68K : seul greffe.json change avec la cle, 28/11)
 HA_ETAT = "ro9a41"
-HA_RECETTE = "vars_ro9a51.txt"     # (28/11) ro9a51 = vars_ro9a50_decors64.txt (decor $64 de Bison SFA2 : plans, objets, rayons,
+# (maintenance v0.1.14, 22/12) ro9a52 = ro9a51 + cles de correction du traducteur (CLES plus bas)
+HA_RECETTE = "vars_ro9a52.txt"     # (28/11) ro9a51 = vars_ro9a50_decors64.txt (decor $64 de Bison SFA2 : plans, objets, rayons,
                                    # RESULT, VICT_MARQUE, D4 ; lots faits depuis l'ISO, etape decors) rendue explicite + CPU_68K=140
                                    # (68000 a 140 % par defaut, patch 0038 du coeur) ; avant : vars_ro9a50.txt (23/11, RESULT
                                    # du VERSUS comme sur PS2), vars_ro9a49.txt (22/11), vars_ro9a45.txt (16/11)
@@ -75,6 +76,26 @@ HA_NOM = os.environ.get("HA_NOM") or HA_RECETTE[len("vars_"):-len(".txt")] + "_f
 # les MAX, celui que lit paquet_fbneo.py ro9a_max ; la base n'est pas empaquetee et reste vars_ro9a45.txt)
 HA_RECETTE_MAX_BASE = "vars_ro9a45.txt"
 HA_RECETTE_MAX = "vars_ro9a45_max_140.txt"
+
+# (maintenance v0.1.14, 22/12) corrections du traducteur, chacune sous sa cle, eteintes par defaut dans les trois traducteurs
+# (src/hsfa ; greffe e47 ; integration MAX 2b31). CLES_JEU = ce que chaque jeu allume ; Hyper + Arcade : dans sa liste HA_RECETTE.
+# HSFA_CLES (essai) = noms gardes, separes par des virgules ; vide = toutes eteintes = programmes de la v0.1.13 a l'octet.
+CLES = ("SIGNE_ECH", "JALR_TABLE", "BIT_LONG", "AIG_D1_SEUL", )
+CLES_JEU = {
+    "sfa3": {"SIGNE_ECH": "1", "AIG_D1_SEUL": "181d20,2ef020,1392c0"},
+    "upper": {"SIGNE_ECH": "1"},
+    "hyper": {"SIGNE_ECH": "1", "JALR_TABLE": "1", "BIT_LONG": "1"},
+    "uppermax": {"SIGNE_ECH": "1"}}
+
+def cles_gardees():
+    v = os.environ.get("HSFA_CLES")
+    if v is None: return set(CLES)
+    g = {x.strip() for x in v.split(",") if x.strip()}
+    if g - set(CLES): raise SystemExit("HSFA_CLES : cle inconnue : %s (connues : %s)" % (", ".join(sorted(g - set(CLES))), ", ".join(CLES)))
+    return g
+
+def cles_jeu(jeu):
+    g = cles_gardees(); return {k: v for k, v in CLES_JEU[jeu].items() if k in g}
 
 def decors_demandes(vars_):
     """(decors) la recette de la greffe pose-t-elle DECORS_LOTS=1 (lots des decors SFA1 / SFA2 importes) ? derniere
@@ -89,7 +110,8 @@ def decors_demandes(vars_):
 # aux positions de la PSP, impacts_max) ; MAX_ZONES_PSP=0 dans l'environnement redonne max59 a l'octet
 # max61 = scene du combat secret de Yun (max/) ; max62 = intros speciales des MAX lues sur la PSP (integre_max :
 # MAX_INTROS_PSP, defaut 1 ; 0 = max61 a l'octet, temoin rejoue hors de hsfa_build qui filtre l'environnement)
-UM_ETAT = "max62"
+# max63 = max62 + cles de correction du traducteur (CLES_JEU["uppermax"], maintenance v0.1.14)
+UM_ETAT = "max63"
 UM_ZONES_PSP = "1"
 TRAVAIL = "hsfa-travail"          # sous-dossier des fichiers de travail ; les archives des jeux sont a la racine de --sortie
 PYTHON_NUMPY_DEFAUT = os.environ.get("HSFA_PYTHON_NUMPY", _d("venv", "bin", "python"))
@@ -849,7 +871,7 @@ class Construction:
     def e_prog(self, jeu):
         J = JEUX[jeu]; W = self.travail(jeu); os.makedirs(W, exist_ok=True)
         U = self.O["untranspile"]
-        patchs = self.patchs_communs(J["module"]); env = {}
+        patchs = self.patchs_communs(J["module"]); env = cles_jeu(jeu)
         if jeu == "hyper" and self.redirection():
             # redirection des voix (SON-HYPER-ROM.md §13) : le traducteur lit le module ro9 CORRIGE (profils.EXTRACT ;
             # census garde le module d'origine, comme la livraison v151) et sert le bloc $E70000 (HSFA_SON_DONNEES)
@@ -1066,7 +1088,8 @@ class Construction:
     def vars_greffe(self, recette=HA_RECETTE):
         """interrupteurs de la greffe : HA_VARS, sinon la recette figee (<HA_ETAT>/greffe/<HA_RECETTE>)"""
         if os.environ.get("HA_VARS") is not None: return os.environ["HA_VARS"]
-        return self.recette(recette)
+        ote = set(CLES) - cles_gardees()          # (HSFA_CLES) cles eteintes pour un essai
+        return " ".join(kv for kv in self.recette(recette).split() if kv.partition("=")[0] not in ote)
 
     def releves_greffe(self):
         """releves de la greffe (journaux MAME d'Upper et d'Hyper, analyses : adresses et numeros seulement) : tableaux TSV
@@ -1368,6 +1391,7 @@ class Construction:
                 "--rosette", os.path.join(self.max_donnees(), "depot", "max", "outils", "rosette_code"),
                 "--eboot", os.path.join(self.psp, "BOOT.BIN"), "--pac", os.path.join(self.psp, "pac"), "--depot", DEPOT,
                 "--python", self.python_numpy()] + (["--vasm", self.vasm()] if self.vasm() else [])
+        for kv in sorted(cles_jeu("uppermax").items()): argv += ["--env", "%s=%s" % kv]
         self.log("uppermax : etat %s (MAX_ZONES_PSP=%s)" % (UM_ETAT if self.zones_psp() == UM_ZONES_PSP else "max59", self.zones_psp()))
         self.lance("prog_uppermax", dict(cwd=W, sys_path=[OUTILS_UM], argv=argv, code="import um_prog\num_prog.main()\n"),
                    self.env(MAX_ZONES_PSP=self.zones_psp()), python=self.python_numpy())
@@ -1581,6 +1605,7 @@ class Construction:
                           voix=self.voix_greffe(), releves=self.releves_greffe())
         if nom in ("son_hyper", "prog_hyper"):
             params.update(rejeu=self.table_rejeu_source(), redirection=self.redirection())
+        if nom.startswith("prog_") and nom[5:] in CLES_JEU: params["cles"] = cles_jeu(nom[5:])
         if nom == "prog_uppermax":           # (max60) l'interrupteur change le programme : il entre dans la cle
             params.update(um_etat=UM_ETAT, zones_psp=self.zones_psp())
         if nom.startswith("sons_ps2"):       # (sons_ps2_upper) l'interrupteur change la sortie : il entre dans la cle

@@ -1218,6 +1218,48 @@ def _origin(L, j):
     while j is not None and L[j].m in ('dsll32','dsra32'):
         j=_producer(L, j, L[j].rt)
     return j
+# (traducteur commun, 21/12, ticket public n° 3 B) APPEL PAR UNE TABLE DONT L'ADRESSE EST DANS UN REGISTRE 68K (An, ou A8 a son
+# domicile) : 'lw a,An ; index = Dk.W etendu << s ; addu ; lw t,0(..) ; jalr t'. Aucune des formes connues (table CONSTANTE,
+# lw r,An, champ en memoire) ne la prenait, et le dernier cas 'jalr' n'emettait rien, sans un mot : degats de garde d'Hyper jamais
+# divises (mips 0x56950). JALR_TABLE=0 (defaut) : octets d'avant. Tout jalr restant est note (JALR_PERDU) et arrete la
+# construction (mame_test.py, controle_traduction.py) sauf exception nommee.
+JALR_TABLE=__import__('os').environ.get('JALR_TABLE','0')=='1'; JALR_TABLE_N={}; JALR_PERDU=set()
+def table_registre(L, i):
+    """(An 0-8, k de Dk, s) si L[i] = jalr vers (An + (Dk.W << s)).l, sinon None ; aucune ecriture de A / D entre lecture et appel"""
+    j=_producer(L, i, L[i].rs, 8)
+    if j is None or L[j].m!='lw' or L[j].simm!=0: return None
+    a=_producer(L, j, L[j].rs, 8)
+    if a is None or L[a].m!='addu': return None
+    for rb,rx in ((L[a].rs,L[a].rt),(L[a].rt,L[a].rs)):
+        b=_producer(L, a, rb, 16); x=_producer(L, a, rx, 8); sh=0
+        if b is None or x is None or L[b].m!='lw': continue
+        off=L[b].simm & 0xffff
+        if off==0x1120: an=8
+        elif 0x1100<=off<=0x111c and off&3==0: an=(off-0x1100)//4
+        else: continue
+        if L[x].m=='sll' and 1<=L[x].sa<=3: sh=L[x].sa; x=_producer(L, x, L[x].rt, 8)
+        if x is None or L[x].m!='dsra32' or L[x].sa!=16: continue
+        y=_producer(L, x, L[x].rt, 4)
+        if y is None or L[y].m!='dsll32' or L[y].sa!=16: continue
+        z=_producer(L, y, L[y].rt, 6)
+        if z is None or L[z].m!='lh' or not 0x1124<=(L[z].simm&0xffff)<=0x1140: continue
+        lo=min(b,z)
+        if any(L[q].m in ('sb','sh','sw') and 0x1100<=(L[q].simm&0xffff)<=0x1144 for q in range(lo,i)): return None
+        return an, ((L[z].simm&0xffff)-0x1124)//4, sh
+    return None
+def appel_table_registre(an, k, sh, terminal, conv, a8):
+    """mots 68K de l'appel, transparent pour la routine appelee (A0-A6, D0-D7 et A8 intacts, comme la PS2) : la cible est mise sur
+    la pile, le RTS y saute. Longs de la table : recette cps2 (mots echanges), adresses PS2 converties par CODE_CONV[0]."""
+    w=[0x2f08, 0x2f08, 0x3040|k]+[0xd1c8]*sh             # case de la cible ; A0 sauve ; MOVEA.W Dk,A0 ; ADDA.L A0,A0 x sh
+    if an==8:                                            # A8 a son domicile (mot bas en +0)
+        w+=[0x3f2d, a8&0xffff, 0x3f2d, (a8+2)&0xffff, 0xd1df]          # MOVE.W bas,-(SP) ; MOVE.W haut,-(SP) ; ADDA.L (SP)+,A0
+    elif an==0: w+=[0xd1d7]                              # ADDA.L (SP),A0 : A0 sauve juste au-dessus
+    else: w+=[0xd1c8|an]                                 # ADDA.L An,A0
+    w+=[0x3f18, 0x3f10, 0x205f]                          # MOVE.W (A0)+,-(SP) ; MOVE.W (A0),-(SP) ; MOVEA.L (SP)+,A0
+    if conv: w+=[0x4eb9, conv[0]>>16, conv[0]&0xffff]    # adresse de code PS2 -> la notre
+    w+=[0x2f48, 0x0004, 0x205f, 0x4e75]                  # MOVE.L A0,4(SP) ; MOVEA.L (SP)+,A0 ; RTS = saut
+    return w if terminal else [0x487a, 2*len(w)+2]+w     # PEA suite(PC)
+
 def c_dispatch(L, i):
     """(HANDOFF §140) AIGUILLEUR « C » DU PORTAGE (Hyper mips 0x2D550, fin de match VERSUS) : 'lw x,An_dom ;
     lh y,d(x) ; ext ; sra k1 ; sll k2 ; lui/addiu T ; addu ; lw t,0(..) ; jalr t' (index lu en MEMOIRE, transforme
@@ -1659,12 +1701,19 @@ def set_module_bounds(buf):
     DATA_END_RT = _st.unpack_from('<I',buf,24)[0]
 SWAP_OP = 0x4840          # SWAP Dn
 
-def btst_target(size, disp, bit):
+BIT_LONG=__import__('os').environ.get('BIT_LONG','0')=='1'; BIT_LONG_N=[]
+def btst_target(size, disp, bit, va=None):
     """BTST sur la memoire agit sur un OCTET. Pour un bit d'un MOT lu en h (meme adresse
     68K dans les deux modes) : bit >= 8 -> octet h, bit-8 ; bit < 8 -> octet h+1.
-    (Auparavant : BTST #b,h avec b jusqu'a 15, ce qui testait le mauvais octet.)"""
+    (Auparavant : BTST #b,h avec b jusqu'a 15, ce qui testait le mauvais octet.)
+    (tests perdus, 22/12, BIT_LONG) bit d'un LONG aux moities echangees : bits 0 a 15 = mot a l'adresse, 16 a 31 = mot a l'adresse + 2.
+    Sans cette regle, l'octet lu etait le voisin (contres de Cammy, Sodom et Cody dans Hyper). Taille inconnue = ARRET."""
+    if size=='L' and MEMMODE=='cps2':
+        BIT_LONG_N.append((disp,bit,va))
+        if BIT_LONG: disp,bit,size=((disp+2)&0xffff,bit-16,'W') if bit>=16 else (disp,bit,'W')
     if size=='W':
         return (disp, bit-8) if bit >= 8 else ((disp+1)&0xffff, bit)
+    if size not in ('B','L'): raise SystemExit("btst_target : taille %r inconnue ($%04x, bit %d)" % (size,disp,bit))
     return (disp, bit)
 
 def inplace_long(kind, an, disp, src):
@@ -1862,6 +1911,19 @@ def _reecrit(L, i, r):
         if y.m in ('sw','sh','sb') and y.rt==r and not case(k): return True
         if dest_reg(y)==r or y.m in _BRANCHES or y.m in ('jal','jalr','jr'): break
     return False
+# (traducteur commun, 21/12, ticket public n° 3 A) SIGNE D'UN LONG ECHANGE : en memoire, les deux mots d'un long sont echanges
+# (recette cps2) ; TST.L d(An) y donne Z juste mais N = signe du mot BAS (fraction de X). La regle « signe du long echange » plus
+# bas ne servait que pour un BPL / BMI lu en PREMIER ; restaient : (1) 'BEQ x ; BPL y' (tatsumaki aerien arriere : le coup perd son
+# elan), (2) 'BGT x ; BMI y' (Yoso Kyaku) et 'BLE x' (glissade EX de Vega), (3) le TST.L rendu a l'appelant (Guile EX).
+# Formes emises : (1) TST.W du mot haut devant le BPL / BMI, si rien n'est emis depuis le TST.L et qu'aucun branchement n'arrive
+# entre les deux ; (2) et (3) test EXACT : le long passe a l'endroit dans un registre sauve par la pile (MOVEM ne touche pas CCR) :
+# Z, N justes, V = C = 0 comme un TST.L. SIGNE_ECH=0 (defaut) : octets d'avant. Contrôle : controle_traduction.py.
+SIGNE_ECH=__import__('os').environ.get('SIGNE_ECH','0')=='1'; SIGNE_ECH_N={}   # va MIPS -> forme
+def tst_long_exact(disp, an):
+    """TST.L d(An) d'un long a mots echanges, drapeaux exacts, aucun registre touche"""
+    return ([0x2f07, 0x2e28|(an&7), disp&0xffff, SWAP_OP|7, 0x4cdf, 0x0080],
+            "TST.L $%04x(A%d)  [long echange, signe exact : MOVE.L D7,-(SP) ; MOVE.L d(An),D7 ; SWAP D7 ; MOVEM.L (SP)+,D7]"%(disp&0xffff,an))
+
 def _tst_c(pend, f, L, i, pend_va):
     """(v161, TST_C) test en attente (TST) lu par un branchement sur C, la case C ayant ete ecrite APRES le test (bloc
     de retenue de la comparaison a zero) : sinon C vient d'une operation anterieure et le TST l'ecraserait"""
@@ -2139,7 +2201,10 @@ def flags_to_caller(i, pend, pend_va, absorbed, out):
         kp=FTC_CTX.get('keep_pend',())
         if last_res is not None and ((last_res<=pend_va+8 and last_res>=pend_va-8) or (pend[0]=='cmp' and last_res in kp)):
             if pend[0]=='tst_mem':
-                _,sz,disp,an=pend; out.append((ins.va,"TST.%s $%04x(A%d)  [drapeaux rendus a l'appelant]"%(sz,disp,an),enc_tst_an(sz,an,disp)))
+                _,sz,disp,an=pend
+                if SIGNE_ECH and sz=='L' and MEMMODE=='cps2':       # l'appelant peut lire le signe
+                    _ws,_t=tst_long_exact(disp,an); SIGNE_ECH_N[ins.va]='rendu'; out.append((ins.va,_t+"  [drapeaux rendus a l'appelant]",_ws))
+                else: out.append((ins.va,"TST.%s $%04x(A%d)  [drapeaux rendus a l'appelant]"%(sz,disp,an),enc_tst_an(sz,an,disp)))
             elif pend[0]=='tst_dn':
                 _,sz,dn=pend; out.append((ins.va,"TST.%s D%d  [drapeaux rendus a l'appelant]"%(sz,dn),enc_tst_dn(sz,dn)))
             elif pend[0]=='tst_abs':
@@ -2227,6 +2292,7 @@ def translate(buf, start, end, verbose=False):
     xrestore=None
     zopen=[]                   # zones ouvertes (lo,hi,slot,kind,reg)
     prete_dif=None             # (v160, PRETE_CMP) (pend, index de la fermeture, va, cva, kind, reg)
+    ech_z=None                 # (SIGNE_ECH) TST.L d'un long echange deja emis pour un BEQ / BNE : (disp, An, va, len(out) apres le Bcc)
     _tgts=[None]               # (v160) cibles de branchement triees -> sources (calcul paresseux)
     def _tg():
         if _tgts[0] is None:
@@ -2270,6 +2336,7 @@ def translate(buf, start, end, verbose=False):
                     for _r in [r_ for r_,ix in _d.items() if (_nm[0]=='D' and ix[2]==_nm[1]) or (_nm[0]=='A' and ix[1]==_nm[1])]:
                         if _r!=ins.rt: _d.pop(_r,None)
         if ins.va in br_targets: flags_set=None
+        if ech_z is not None and (m in ('jal','jalr','jr') or (m=='sw' and (ins.simm & 0xffff)==RES_SLOT)): ech_z=None   # (SIGNE_ECH)
         if ccr_restore:                                # (HANDOFF §80) drapeaux du BTST en attente sauves avant l'ecriture
             out.append((ins_list[i-1].va,"MOVE (SP)+,CCR  [drapeaux du test anterieur a l'ecriture]",[0x46df])); ccr_restore=False
         if prete_dif is not None and pend is not prete_dif[0]:        # (v160) test en attente remplace sans etre emis
@@ -3336,7 +3403,7 @@ def translate(buf, start, end, verbose=False):
         if m=='andi' and SM.get(ins.rs):
             mask=ins.imm
             if mask and (mask & (mask-1))==0:
-                bd,bb=btst_target(SM[ins.rs][0], SM[ins.rs][1], mask.bit_length()-1)
+                bd,bb=btst_target(SM[ins.rs][0], SM[ins.rs][1], mask.bit_length()-1, ins.va)
                 pend=('btst', bb, bd, SM[ins.rs][2])
                 st[ins.rt]=Sym('memlogic',('and', mask, SM[ins.rs]))   # (HANDOFF §78) si reecrit : ANDI en place
                 memread.pop(ins.rt,None); lui.pop(ins.rt,None)
@@ -3763,11 +3830,19 @@ def translate(buf, start, end, verbose=False):
                 for r in (2,3): st.pop(r,None)
                 i+=1; continue
         if m=='jalr':
+            _tr=table_registre(ins_list, i) if JALR_TABLE and MEMMODE=='cps2' else None
+            if _tr is not None and _tr[0]==8 and (A8_HOME is None or 0x1120 in ACTIVE_EXTRA): _tr=None   # A8 pas a son domicile
             tr=tail_return(ins_list, i)
             if tr is not None: no_rts_ind.add(tr)
             else:
                 tb=tail_branch(ins_list, i)
                 if tb is not None: absorbed.add(tb); tail_abs.add(tb)
+            if _tr is not None:
+                _an,_k,_sh=_tr; _te=tr is not None or tb is not None
+                out.append((ins.va,"%s (A%d+D%d.W*%d)  [table d'adresses de code tenue par un registre, transparent ; cible par la pile]"%(
+                    "JMP" if _te else "JSR",_an,_k,1<<_sh), appel_table_registre(_an,_k,_sh,_te,CODE_CONV,A8_HOME)))
+                JALR_TABLE_N[ins.va]=_tr
+            else: JALR_PERDU.add(ins.va)                   # rien d'emis : la construction s'arrete, sauf exception nommee
             for r in (2,3): st.pop(r,None)
             i+=1; continue
         # jr ra -> RTS  (sauf s'il clot un appel terminal deja traduit en JMP)
@@ -3846,9 +3921,25 @@ def translate(buf, start, end, verbose=False):
                     # 'BCS ; BNE' sans le test (la chaine ne l'emettait que pour un branchement sur Z) : le BNE relisait
                     # le Z du MOVE.W precedent. Le TST pose C = 0 comme le CMPI #0 (et comme le MIPS : C = x <u x).
                     _w,_t=_tst_ws(pend); out.append((ins.va,_t+"  [comparaison a zero, lue par C]",_w)); TST_C_N.add(ins.va)
+                elif SIGNE_ECH and pend and pend[0]=='tst_mem' and f.val=='Z' and MEMMODE=='cps2' and pend[1]=='L' \
+                   and m in ('bgtz','blez'):
+                    _ws,_t=tst_long_exact(pend[2],pend[3]); SIGNE_ECH_N[ins.va]='ordre'
+                    out.append((ins.va,_t,_ws))
                 elif pend and pend[0]=='tst_mem' and f.val=='Z':
                     _,sz,disp,an=pend
                     out.append((ins.va,"TST.%s $%04x(A%d)"%(sz,disp,an),enc_tst_an(sz,an,disp)))
+                    if SIGNE_ECH and sz=='L' and MEMMODE=='cps2': ech_z=(disp,an,ins.va,len(out)+1)   # + le Bcc qui suit
+                elif pend is None and ech_z is not None and f.val=='Z' and m in ('bltz','bgez','bgtz','blez'):
+                    # 2e branchement sur le meme TST.L, et il lit le signe
+                    disp,an,_v0,_n=ech_z
+                    if len(out)==_n and not any(_v0<_v<=ins.va for _v in _tg()[0]):
+                        if m in ('bltz','bgez'):
+                            out.append((ins.va,"TST.W $%04x(A%d)  [signe du long echange, apres le test a zero]"%((disp+2)&0xffff,an),
+                                        enc_tst_an('W',an,(disp+2)&0xffff)))
+                        else: _ws,_t=tst_long_exact(disp,an); out.append((ins.va,_t,_ws))
+                        SIGNE_ECH_N[ins.va]='apres_zero'
+                    else: SIGNE_ECH_N[ins.va]='REFUS (jonction ou emission entre les deux)'
+                    ech_z=None
                 elif pend and pend[0]=='tst_dn' and f.val=='Z':
                     _,sz,dn=pend
                     out.append((ins.va,"TST.%s D%d"%(sz,dn),enc_tst_dn(sz,dn)))

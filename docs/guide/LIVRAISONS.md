@@ -144,6 +144,7 @@ since v0.1.2, Recalbox; their SHA-256 sums are in the release's `SHA256SUMS.txt`
 
 | release | date | core patches | note |
 |---|---|---|---|
+| v0.1.14 (stable) | 2026-12-23 | 0001-0027, 0029-0033, 0036-0038, 0007b | same cores as v0.1.13 (same archives, same names); move and guard fixes (issue #3) in the five games: Hyper + Arcade ro9a52, Upper MAX max63 |
 | v0.1.13 (stable) | 2026-11-28 | 0001-0027, 0029-0033, 0036-0038, 0007b | new cores (batch of 2026-11-24; standalone W01-W07): driver of a test game (0033), slot 5 (0036), plane bases of an imported stage (0037), CPU clock Auto (0038); Hyper + Arcade ro9a51 (Bison's Alpha 2 stage, 140 %), Upper MAX max62 |
 | v0.1.12 (stable) | 2026-11-17 | 0001-0027, 0029-0032, 0007b | same cores as v0.1.11, v0.1.10 and v0.1.9 (batch of 12/11b); new builder, Hyper + Arcade ro9a45, Upper MAX max61 |
 | v0.1.11 (stable) | 2026-11-15 | 0001-0027, 0029-0032, 0007b | same cores as v0.1.10 and v0.1.9 (batch of 12/11b); builder fixes only |

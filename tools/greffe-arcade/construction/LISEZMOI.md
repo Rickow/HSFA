@@ -1,6 +1,10 @@
 # Greffe Arcade : construction depuis l'ISO (jeu `hyperarcade` de `hsfa_build.py`)
 
-**ro9a51** (28/11/2026 ; construit par défaut depuis le 28/11 : `HA_RECETTE = "vars_ro9a51.txt"`, code et relevés de
+**ro9a52** (22/12/2026, branche de maintenance de la v0.1.13 ; construit par défaut : `HA_RECETTE = "vars_ro9a52.txt"`) = ro9a51 +
+`SIGNE_ECH=1 JALR_TABLE=1 BIT_LONG=1` (corrections du traducteur e47, 0 par défaut dans le code). Programme `sz3ud.03c`
+`a3a33e61…`. Sans ces trois clés (`HSFA_CLES=` vide) : programme de ro9a51 à l'octet.
+
+**ro9a51** (28/11/2026 ; v0.1.13 : `HA_RECETTE = "vars_ro9a51.txt"`, code et relevés de
 ro9a41 ; dossier de la construction du constructeur `ro9a51_fige`) : recette `ro9a41/greffe/vars_ro9a51.txt` =
 `vars_ro9a50_decors64.txt` (paragraphe « ro9a50_decors64 » plus bas : décor `$64` de Bison SFA2 complet, plans, objets, rayons,
 RESULT, `DECORS_VICT_MARQUE`, `DECORS_CONT_MARQUE` (CONTINUE / GAME OVER d'Upper après un match sur un décor importé), règle D4 ;
