@@ -96,7 +96,7 @@ Not in v0.1.14, which is a maintenance release built from v0.1.13. Work describe
   game; captures 9 530 / 9 530 identical). `sz3ud.03c` `de18d5c2`, `sz3ud.04c` `9f65b6dc`, `sz3.09c` `f629f83f`; tiles,
   sound and config of the zip unchanged. Journal §263.
 
-## v0.1.14 (2026-12-23)
+## v0.1.14 (2026-12-24)
 
 Stable version, small fix release: it replaces v0.1.13 as the recommended version. Corrections of the translator only, each
 one under its own switch, in the three translators (`src/hsfa`, graft e47, MAX integration 2b31). Same cores as v0.1.13. All

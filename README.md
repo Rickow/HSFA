@@ -122,7 +122,7 @@ off), larger steps are reviewed critically before they are merged, and the metho
 [`docs/journal`](docs/journal) and [`re/`](re). No game data is in this repository: everything is rebuilt from your own
 disc.
 
-## Status (2026-12-23; stable release v0.1.14)
+## Status (2026-12-24; stable release v0.1.14)
 
 "Since v0.1.x" below = the release that brought it; the details of each release are in the
 [CHANGELOG](CHANGELOG.md).

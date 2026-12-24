@@ -128,7 +128,7 @@ l'original d'arcade par des bancs automatiques (fins jouées jusqu'au génériqu
 la méthode et les trouvailles sont écrites dans [`docs/journal`](docs/journal) et [`re/`](re). Aucune donnée de jeu
 n'est dans ce dépôt : tout est reconstruit depuis votre propre disque.
 
-## État (2026-12-23 ; release stable v0.1.14)
+## État (2026-12-24 ; release stable v0.1.14)
 
 « Depuis la v0.1.x » ci-dessous = la release qui l'a apporté ; le détail de chaque release est dans le
 [CHANGELOG](CHANGELOG.md).
